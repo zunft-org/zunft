@@ -42,10 +42,10 @@
 		if (!keys || busy || e.metaKey || e.ctrlKey || e.altKey) return;
 		const t = e.target as HTMLElement;
 		if (t.closest('input, textarea, select, [contenteditable], [role="dialog"]')) return;
-		if (e.key === 'a' && true) {
+		if (e.key === 'a') {
 			e.preventDefault();
 			void decide(true);
-		} else if (e.key === 'r' && true) {
+		} else if (e.key === 'r') {
 			e.preventDefault();
 			rejecting = true;
 			queueMicrotask(() => reasonInput?.focus());

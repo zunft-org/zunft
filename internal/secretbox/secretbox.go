@@ -6,7 +6,9 @@ package secretbox
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -63,4 +65,15 @@ func (b *Box) Open(sealed []byte) ([]byte, error) {
 		return nil, errors.New("the secret can't be decrypted: was ZUNFT_SECRET_KEY changed?")
 	}
 	return plain, nil
+}
+
+// Derive derives a service token from the shared key for one purpose (HMAC-SHA256): the same key
+// and purpose always give the same token, and each purpose is a separate one. Zunft's internal
+// services authenticate to each other with these, so beyond ZUNFT_SECRET_KEY there is no secret
+// to configure. A purpose string must never change: it would silently invalidate the tokens
+// already out.
+func Derive(secretKey []byte, purpose string) []byte {
+	m := hmac.New(sha256.New, secretKey)
+	m.Write([]byte(purpose))
+	return m.Sum(nil)
 }

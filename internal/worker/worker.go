@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -110,22 +112,6 @@ var processID = func() string {
 
 var started = time.Now()
 
-type HeartbeatArgs struct{}
-
-func (HeartbeatArgs) Kind() string { return "heartbeat" }
-
-type heartbeatWorker struct {
-	river.WorkerDefaults[HeartbeatArgs]
-	core      *core.Core
-	id        string
-	version   string
-	startedAt time.Time
-}
-
-func (w *heartbeatWorker) Work(ctx context.Context, _ *river.Job[HeartbeatArgs]) error {
-	return w.core.Heartbeat(ctx, w.id, w.version, w.startedAt)
-}
-
 type MemoryExpireArgs struct{}
 
 func (MemoryExpireArgs) Kind() string { return "memory_expire" }
@@ -201,23 +187,50 @@ func (w *transcriptPruneWorker) Work(ctx context.Context, _ *river.Job[Transcrip
 	return err
 }
 
+// recurringJob is a periodic River job that queues args from the start on, in the given
+// interval. Every sweep the worker runs registers this way, so they share the same options.
+func recurringJob(every time.Duration, args func() river.JobArgs) *river.PeriodicJob {
+	return river.NewPeriodicJob(
+		river.PeriodicInterval(every),
+		func() (river.JobArgs, *river.InsertOpts) { return args(), nil },
+		&river.PeriodicJobOpts{RunOnStart: true},
+	)
+}
+
+// validate fails the worker's start when a part that runs needs another part that isn't there.
+// The nil-checks below register whole families of jobs behind a single field; without this, a
+// Deps that forgets one of the services those jobs call would only fail when the first job runs.
+// Backend may be nil: that is RunBackend "none", where no role starts a run. Outbox and Cache
+// may be nil too — then change-set checks and the outbox don't serve, which supervision-only
+// setups (tests) rely on; production's wiring always sets them.
+func (d Deps) validate() error {
+	if d.Runs == nil {
+		return nil
+	}
+	var missing []string
+	for name, have := range map[string]bool{
+		"QA": d.QA != nil, "Engineer": d.Engineer != nil, "Indexer": d.Indexer != nil,
+		"Audit": d.Audit != nil,
+	} {
+		if !have {
+			missing = append(missing, name)
+		}
+	}
+	if len(missing) > 0 {
+		slices.Sort(missing)
+		return fmt.Errorf("worker.Deps: a worker that runs agent jobs needs %s", strings.Join(missing, ", "))
+	}
+	return nil
+}
+
 // New builds the River client with all workers and periodic jobs.
 func New(pool *pgxpool.Pool, d Deps) (*river.Client[pgx.Tx], error) {
-	workers := river.NewWorkers()
-	river.AddWorker(workers, &heartbeatWorker{core: d.Core, id: processID, version: d.Version, startedAt: started})
-	river.AddWorker(workers, &memoryExpireWorker{memory: d.Memory, log: d.Log})
-	periodic := []*river.PeriodicJob{
-		river.NewPeriodicJob(
-			river.PeriodicInterval(core.HeartbeatEvery),
-			func() (river.JobArgs, *river.InsertOpts) { return HeartbeatArgs{}, nil },
-			&river.PeriodicJobOpts{RunOnStart: true},
-		),
-		river.NewPeriodicJob(
-			river.PeriodicInterval(6*time.Hour),
-			func() (river.JobArgs, *river.InsertOpts) { return MemoryExpireArgs{}, nil },
-			&river.PeriodicJobOpts{RunOnStart: true},
-		),
+	if err := d.validate(); err != nil {
+		return nil, err
 	}
+	workers := river.NewWorkers()
+	river.AddWorker(workers, &memoryExpireWorker{memory: d.Memory, log: d.Log})
+	periodic := []*river.PeriodicJob{recurringJob(6*time.Hour, func() river.JobArgs { return MemoryExpireArgs{} })}
 	if d.Runs != nil {
 		river.AddWorker(workers, &changeSetCheckWorker{engineer: d.Engineer, outbox: d.Outbox, checker: &changeset.Checker{Auth: d.GitAuth, Cache: d.Cache}, log: d.Log})
 		river.AddWorker(workers, &outboxWorker{outbox: d.Outbox})
@@ -246,145 +259,61 @@ func New(pool *pgxpool.Pool, d Deps) (*river.Client[pgx.Tx], error) {
 		river.AddWorker(workers, &compactorSweepWorker{compactor: d.Planner, log: d.Log})
 		river.AddWorker(workers, &fixSweepWorker{fixer: d.Fixer, log: d.Log})
 		river.AddWorker(workers, &qaSweepWorker{engineer: d.Engineer, outbox: d.Outbox, log: d.Log})
-		periodic = append(periodic, river.NewPeriodicJob(
-			river.PeriodicInterval(2*time.Minute),
-			func() (river.JobArgs, *river.InsertOpts) { return DependentsSweepArgs{}, nil },
-			&river.PeriodicJobOpts{RunOnStart: true},
-		))
+		periodic = append(periodic, recurringJob(2*time.Minute, func() river.JobArgs { return DependentsSweepArgs{} }))
 		river.AddWorker(workers, &transcriptPruneWorker{runs: d.Runs, log: d.Log})
 		periodic = append(periodic,
-			river.NewPeriodicJob(
-				river.PeriodicInterval(runAdoptEvery),
-				func() (river.JobArgs, *river.InsertOpts) { return RunAdoptArgs{}, nil },
-				&river.PeriodicJobOpts{RunOnStart: true},
-			),
-			river.NewPeriodicJob(
-				river.PeriodicInterval(time.Minute),
-				func() (river.JobArgs, *river.InsertOpts) { return RunExpireArgs{}, nil },
-				&river.PeriodicJobOpts{RunOnStart: true},
-			),
-			river.NewPeriodicJob(
-				river.PeriodicInterval(time.Minute),
-				func() (river.JobArgs, *river.InsertOpts) { return SplitSweepArgs{}, nil },
-				&river.PeriodicJobOpts{RunOnStart: true},
-			),
-			river.NewPeriodicJob(
-				river.PeriodicInterval(5*time.Minute),
-				func() (river.JobArgs, *river.InsertOpts) { return SummarySweepArgs{}, nil },
-				&river.PeriodicJobOpts{RunOnStart: true},
-			),
-			river.NewPeriodicJob(
-				river.PeriodicInterval(5*time.Minute),
-				func() (river.JobArgs, *river.InsertOpts) { return AuditSweepArgs{}, nil },
-				&river.PeriodicJobOpts{RunOnStart: true},
-			),
-			river.NewPeriodicJob(
-				river.PeriodicInterval(5*time.Minute),
-				func() (river.JobArgs, *river.InsertOpts) { return RetrySweepArgs{}, nil },
-				&river.PeriodicJobOpts{RunOnStart: true},
-			),
-			river.NewPeriodicJob(
-				river.PeriodicInterval(5*time.Minute),
-				func() (river.JobArgs, *river.InsertOpts) { return CompactorSweepArgs{}, nil },
-				&river.PeriodicJobOpts{RunOnStart: true},
-			),
+			recurringJob(runAdoptEvery, func() river.JobArgs { return RunAdoptArgs{} }),
+			recurringJob(time.Minute, func() river.JobArgs { return RunExpireArgs{} }),
+			recurringJob(time.Minute, func() river.JobArgs { return SplitSweepArgs{} }),
+			recurringJob(5*time.Minute, func() river.JobArgs { return SummarySweepArgs{} }),
+			recurringJob(5*time.Minute, func() river.JobArgs { return AuditSweepArgs{} }),
+			recurringJob(5*time.Minute, func() river.JobArgs { return RetrySweepArgs{} }),
+			recurringJob(5*time.Minute, func() river.JobArgs { return CompactorSweepArgs{} }),
 			// Often: whether the model has room changes by the minute.
-			river.NewPeriodicJob(
-				river.PeriodicInterval(2*time.Minute),
-				func() (river.JobArgs, *river.InsertOpts) { return FixSweepArgs{}, nil },
-				&river.PeriodicJobOpts{RunOnStart: true},
-			),
-			river.NewPeriodicJob(
-				river.PeriodicInterval(time.Minute),
-				func() (river.JobArgs, *river.InsertOpts) { return QASweepArgs{}, nil },
-				&river.PeriodicJobOpts{RunOnStart: true},
-			),
-			river.NewPeriodicJob(
-				river.PeriodicInterval(24*time.Hour),
-				func() (river.JobArgs, *river.InsertOpts) { return TranscriptPruneArgs{}, nil },
-				&river.PeriodicJobOpts{RunOnStart: true},
-			),
+			recurringJob(2*time.Minute, func() river.JobArgs { return FixSweepArgs{} }),
+			recurringJob(time.Minute, func() river.JobArgs { return QASweepArgs{} }),
+			recurringJob(24*time.Hour, func() river.JobArgs { return TranscriptPruneArgs{} }),
 		)
 	}
 	if d.Cases != nil {
 		river.AddWorker(workers, &caseSettleWorker{cases: d.Cases})
-		periodic = append(periodic, river.NewPeriodicJob(
-			river.PeriodicInterval(time.Minute),
-			func() (river.JobArgs, *river.InsertOpts) { return CaseSettleArgs{}, nil },
-			&river.PeriodicJobOpts{RunOnStart: true},
-		))
+		periodic = append(periodic, recurringJob(time.Minute, func() river.JobArgs { return CaseSettleArgs{} }))
 	}
 	if d.Pulls != nil {
 		river.AddWorker(workers, &gitHubEventWorker{pulls: d.Pulls})
 		river.AddWorker(workers, &pullChecksWorker{pulls: d.Pulls})
 		river.AddWorker(workers, &pullChecksSweepWorker{pulls: d.Pulls})
-		periodic = append(periodic, river.NewPeriodicJob(
-			river.PeriodicInterval(time.Minute),
-			func() (river.JobArgs, *river.InsertOpts) { return PullChecksSweepArgs{}, nil },
-			&river.PeriodicJobOpts{RunOnStart: true},
-		))
+		periodic = append(periodic, recurringJob(time.Minute, func() river.JobArgs { return PullChecksSweepArgs{} }))
 		river.AddWorker(workers, &pullConflictsSweepWorker{pulls: d.Pulls})
-		periodic = append(periodic, river.NewPeriodicJob(
-			river.PeriodicInterval(time.Minute),
-			func() (river.JobArgs, *river.InsertOpts) { return PullConflictsSweepArgs{}, nil },
-			&river.PeriodicJobOpts{RunOnStart: true},
-		))
+		periodic = append(periodic, recurringJob(time.Minute, func() river.JobArgs { return PullConflictsSweepArgs{} }))
 		river.AddWorker(workers, &gitHubPruneWorker{pulls: d.Pulls, log: d.Log})
-		periodic = append(periodic, river.NewPeriodicJob(
-			river.PeriodicInterval(24*time.Hour),
-			func() (river.JobArgs, *river.InsertOpts) { return GitHubPruneArgs{}, nil },
-			&river.PeriodicJobOpts{RunOnStart: true},
-		))
+		periodic = append(periodic, recurringJob(24*time.Hour, func() river.JobArgs { return GitHubPruneArgs{} }))
 	}
 	if d.Sources != nil {
 		river.AddWorker(workers, &sourceSyncWorker{sources: d.Sources, log: d.Log})
 		river.AddWorker(workers, &appSyncWorker{sources: d.Sources, log: d.Log})
-		periodic = append(periodic, river.NewPeriodicJob(
-			river.PeriodicInterval(15*time.Minute),
-			func() (river.JobArgs, *river.InsertOpts) { return SourceSyncArgs{}, nil },
-			&river.PeriodicJobOpts{RunOnStart: true},
-		))
+		periodic = append(periodic, recurringJob(15*time.Minute, func() river.JobArgs { return SourceSyncArgs{} }))
 	}
 	if d.Jira != nil {
 		// Every 5 minutes (D35): Jira may not send webhooks.
 		river.AddWorker(workers, &jiraSyncWorker{jira: d.Jira, log: d.Log})
-		periodic = append(periodic, river.NewPeriodicJob(
-			river.PeriodicInterval(5*time.Minute),
-			func() (river.JobArgs, *river.InsertOpts) { return JiraSyncArgs{}, nil },
-			&river.PeriodicJobOpts{RunOnStart: true},
-		))
+		periodic = append(periodic, recurringJob(5*time.Minute, func() river.JobArgs { return JiraSyncArgs{} }))
 	}
 	if d.JiraLearner != nil {
 		river.AddWorker(workers, &jiraLearnWorker{learner: d.JiraLearner, log: d.Log})
-		periodic = append(periodic, river.NewPeriodicJob(
-			river.PeriodicInterval(5*time.Minute),
-			func() (river.JobArgs, *river.InsertOpts) { return JiraLearnArgs{}, nil },
-			&river.PeriodicJobOpts{RunOnStart: true},
-		))
+		periodic = append(periodic, recurringJob(5*time.Minute, func() river.JobArgs { return JiraLearnArgs{} }))
 	}
 	if d.Runs != nil && d.Cache != nil {
 		river.AddWorker(workers, &repoSyncWorker{runs: d.Runs, cache: d.Cache, after: d.AfterSync, log: d.Log})
-		periodic = append(periodic, river.NewPeriodicJob(
-			river.PeriodicInterval(d.RepoSyncInterval),
-			func() (river.JobArgs, *river.InsertOpts) { return RepoSyncArgs{}, nil },
-			&river.PeriodicJobOpts{RunOnStart: true},
-		))
+		periodic = append(periodic, recurringJob(d.RepoSyncInterval, func() river.JobArgs { return RepoSyncArgs{} }))
 	}
 	if d.LLM != nil {
 		river.AddWorker(workers, &llmPruneWorker{store: d.LLM, log: d.Log})
-		periodic = append(periodic, river.NewPeriodicJob(
-			river.PeriodicInterval(24*time.Hour),
-			func() (river.JobArgs, *river.InsertOpts) { return LLMPruneArgs{}, nil },
-			&river.PeriodicJobOpts{RunOnStart: true},
-		))
+		periodic = append(periodic, recurringJob(24*time.Hour, func() river.JobArgs { return LLMPruneArgs{} }))
 	}
 	if d.Chat != nil {
 		river.AddWorker(workers, &chatPruneWorker{store: d.Chat, log: d.Log})
-		periodic = append(periodic, river.NewPeriodicJob(
-			river.PeriodicInterval(24*time.Hour),
-			func() (river.JobArgs, *river.InsertOpts) { return ChatPruneArgs{}, nil },
-			&river.PeriodicJobOpts{RunOnStart: true},
-		))
+		periodic = append(periodic, recurringJob(24*time.Hour, func() river.JobArgs { return ChatPruneArgs{} }))
 	}
 	return river.NewClient(riverpgxv5.New(pool), &river.Config{
 		Logger: d.Log,
@@ -402,12 +331,15 @@ func New(pool *pgxpool.Pool, d Deps) (*river.Client[pgx.Tx], error) {
 func Run(ctx context.Context, pool *pgxpool.Pool, d Deps) error {
 	log := d.Log
 	d.stopping = ctx.Done()
+	if err := d.validate(); err != nil {
+		return err
+	}
 	client, err := New(pool, d)
 	if err != nil {
 		return err
 	}
-	// Each worker process reports itself, so the overview counts the workers alive; the
-	// heartbeat job reaches only one of them.
+	// Each worker process reports itself, so the overview counts the workers alive: this
+	// goroutine is the one heartbeat there is, from every worker on its own.
 	go func() {
 		tick := time.NewTicker(core.HeartbeatEvery)
 		defer tick.Stop()

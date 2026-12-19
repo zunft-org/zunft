@@ -12,6 +12,7 @@ import (
 
 type FindingsInput struct {
 	Status string `query:"status" enum:"new,acknowledged,resolved,dismissed," doc:"Only findings with this status"`
+	Repo   string `query:"repo" doc:"Only findings of this repository, by its name"`
 	Limit  int    `query:"limit" minimum:"1" maximum:"500" default:"200"`
 }
 
@@ -32,7 +33,7 @@ func registerFindings(a huma.API, s *server) {
 		if _, err := requireUser(ctx); err != nil {
 			return nil, err
 		}
-		return out(s.findings.List(ctx, in.Status, in.Limit))
+		return out(s.findings.List(ctx, in.Status, in.Repo, in.Limit))
 	})
 	register(a, huma.Operation{
 		OperationID: "get-finding", Method: http.MethodGet, Path: "/api/findings/{id}",

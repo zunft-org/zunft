@@ -71,6 +71,14 @@ export const newFindingsQuery = () => ({
 	refetchInterval: 60_000
 });
 
+/** A repository's own open findings, for its page: the server filters, so the page doesn't
+ *  load the whole table and pick one repository out of it (D77). */
+export const repoFindingsQuery = (repo: string) => ({
+	queryKey: ['findings', 'repo', repo],
+	queryFn: () => unwrap(api.GET('/api/findings', { params: { query: { repo, limit: 100 } } })),
+	refetchInterval: 60_000
+});
+
 export const findingQuery = (id: string) => ({
 	queryKey: ['finding', id],
 	queryFn: () => unwrap(api.GET('/api/findings/{id}', { params: { path: { id } } }))
@@ -149,13 +157,19 @@ export const casesQuery = () => ({
 export const designQuery = (id: string) => ({
 	queryKey: ['design', id],
 	queryFn: () => unwrap(api.GET('/api/designs/{id}', { params: { path: { id } } })),
-	refetchInterval: 15_000
+	// While the Architect drafts it (or a person decides it in the UI), the page follows; a
+	// decided design only changes when a person asks for changes, on the case's own refresh.
+	refetchInterval: (q: { state: { data?: { status: string } } }) =>
+		q.state.data?.status === 'drafting' ? 15_000 : (false as const)
 });
 
 export const caseQuery = (id: string) => ({
 	queryKey: ['case', id],
 	queryFn: () => unwrap(api.GET('/api/cases/{id}', { params: { path: { id } } })),
-	refetchInterval: 15_000
+	// An open case lives on: its stages move while it is worked. A closed one stays until
+	// something opens it again; the live stream invalidates it then.
+	refetchInterval: (q: { state: { data?: { status: string } } }) =>
+		q.state.data?.status === 'open' ? 15_000 : (false as const)
 });
 
 export const engineerQuestionsQuery = () => ({
@@ -168,6 +182,12 @@ export const dependencyRequestsQuery = () => ({
 	queryKey: ['dependency-requests'],
 	queryFn: () => unwrap(api.GET('/api/dependency-requests')),
 	refetchInterval: 30_000
+});
+
+/** One dependency request, for its own page (D125): no need to load the list to find it. */
+export const dependencyRequestQuery = (id: string) => ({
+	queryKey: ['dependency-request', id],
+	queryFn: () => unwrap(api.GET('/api/dependency-requests/{id}', { params: { path: { id } } }))
 });
 
 /** What holds for a repository's dependency requests without asking (D120, D123). */
@@ -213,8 +233,12 @@ export const reviewRequestQuery = (id: string) => ({
 		reviewBusy(q.state.data) ? 3000 : false
 });
 
+/** What a review's state computation needs of it: its latest run and its split. A case's review
+ *  has the same shape, so the case's page reuses these without a cast. */
+type ReviewLike = Pick<ReviewRequest, 'latestRun' | 'split'> | null;
+
 /** The review whose state the page shows: a split (in parts) if it's newer than the latest run. */
-export function reviewMode(rr?: ReviewRequest | null): 'planning' | 'run' | 'split' {
+export function reviewMode(rr?: ReviewLike): 'planning' | 'run' | 'split' {
 	const run = rr?.latestRun;
 	const c = rr?.split;
 	if (c && (!run || c.createdAt > run.createdAt)) return 'split';
@@ -222,7 +246,8 @@ export function reviewMode(rr?: ReviewRequest | null): 'planning' | 'run' | 'spl
 }
 
 /** The review's state as a run status, for the status badge. */
-export function reviewStatus(rr: ReviewRequest): string {
+export function reviewStatus(rr: ReviewLike): string {
+	if (!rr) return 'queued';
 	switch (reviewMode(rr)) {
 		case 'planning':
 			return 'queued';
@@ -236,7 +261,7 @@ export function reviewStatus(rr: ReviewRequest): string {
 }
 
 /** A review that's being planned or run: the page polls. */
-export function reviewBusy(rr?: ReviewRequest | null): boolean {
+export function reviewBusy(rr?: ReviewLike): boolean {
 	if (!rr) return false;
 	switch (reviewMode(rr)) {
 		case 'planning':

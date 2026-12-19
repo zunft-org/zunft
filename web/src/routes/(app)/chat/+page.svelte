@@ -25,6 +25,7 @@
 	import { openNewCase } from '#lib/new-case.svelte.js';
 	import { formatDateTime, shortAge } from '#lib/format.js';
 	import { rowClass } from '#lib/split.js';
+	import { isWide } from '#lib/wide.js';
 	import { cn } from '#lib/utils.js';
 
 	// The chat (D117): a person asks, and the model answers with what Zunft knows in its reach:
@@ -69,7 +70,7 @@
 	// The conversation stays at its end while an answer grows, unless the person scrolled up to
 	// read something. Beside the list it scrolls in its own pane; on a narrow window, where the
 	// two stack, the page scrolls.
-	const wide = () => matchMedia('(min-width: 1024px)').matches;
+	const wide = () => isWide();
 	let atEnd = true;
 	function follow() {
 		const el = wide() ? pane : document.scrollingElement;

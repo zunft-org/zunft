@@ -3,7 +3,7 @@
 
 	// One control with a segment per choice, the chosen one raised: tabs that read as things to
 	// press. A segment may carry a count; `attention` draws it as what waits for a person, `bad`
-	// as what went wrong.
+	// as what went wrong. The arrows move the choice, Home and End the ends.
 	let {
 		label,
 		items,
@@ -15,9 +15,31 @@
 		value: T;
 		onchange: (id: T) => void;
 	} = $props();
+
+	function onkeydown(e: KeyboardEvent) {
+		if (e.altKey || e.metaKey || e.ctrlKey) return;
+		const t = e.target as HTMLElement;
+		if (t.closest('input, textarea, select, [contenteditable], [role="dialog"]')) return;
+		const at = items.findIndex((i) => i.id === value);
+		let next: T | null = null;
+		if (e.key === 'ArrowRight') next = items[Math.min(at + 1, items.length - 1)]?.id ?? null;
+		else if (e.key === 'ArrowLeft') next = items[Math.max(at - 1, 0)]?.id ?? null;
+		else if (e.key === 'Home') next = items[0]?.id ?? null;
+		else if (e.key === 'End') next = items.at(-1)?.id ?? null;
+		if (next !== null && next !== value) {
+			e.preventDefault();
+			onchange(next);
+		}
+	}
 </script>
 
-<div role="tablist" aria-label={label} class="flex flex-wrap gap-1 rounded-xl bg-muted p-1">
+<div
+	role="tablist"
+	aria-label={label}
+	aria-orientation="horizontal"
+	{onkeydown}
+	class="flex flex-wrap gap-1 rounded-xl bg-muted p-1"
+>
 	{#each items as t (t.id)}
 		<button
 			type="button"

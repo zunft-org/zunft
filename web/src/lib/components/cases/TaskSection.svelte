@@ -3,6 +3,7 @@
 	import { toast } from 'svelte-sonner';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { invalidate } from '#lib/invalidate.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import Ago from '#lib/components/Ago.svelte';
@@ -19,6 +20,7 @@
 	import { changeSetQuery, runActive } from '#lib/queries.js';
 	import { giveInput } from '#lib/inputs.js';
 	import { cn } from '#lib/utils.js';
+	import { stateTone } from '#lib/present.js';
 
 	// One task of a case, on the case's page: a task has no page of its own. Its line says what
 	// it is and where it stands; opened, it shows what was asked, every run on it, its change and
@@ -74,7 +76,7 @@
 		busy = true;
 		try {
 			await unwrap(api.POST('/api/work-items/{id}/run', { params: { path: { id: t.id } } }));
-			for (const key of ['case', 'cases', 'runs']) void qc.invalidateQueries({ queryKey: [key] });
+			invalidate(qc, ['case', 'cases', 'runs']);
 			toast.success('The Engineer has started.');
 		} catch (err) {
 			toast.error(err instanceof Error ? err.message : String(err));
@@ -82,13 +84,6 @@
 			busy = false;
 		}
 	}
-
-	const tone: Record<string, string> = {
-		you: 'font-semibold text-warning',
-		failed: 'text-destructive',
-		active: 'text-primary',
-		done: 'text-success'
-	};
 </script>
 
 <details id="task-{t.id}" class="group/task scroll-mt-40 border-b border-border/60" bind:open>
@@ -108,7 +103,13 @@
 				<span class="text-destructive">−{deleted}</span>
 			</span>
 		{/if}
-		<span class={cn('flex items-center gap-1.5 text-[13px] leading-5', tone[t.state])}>
+		<span
+			class={cn(
+				'flex items-center gap-1.5 text-[13px] leading-5',
+				stateTone[t.state],
+				t.state === 'you' && 'font-semibold'
+			)}
+		>
 			<StateIcon state={t.state} />{t.status}
 		</span>
 	</summary>

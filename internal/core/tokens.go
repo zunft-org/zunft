@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base32"
 	"errors"
@@ -49,12 +48,14 @@ func (c *Core) CreateToken(ctx context.Context, u User, name string, valid time.
 	if valid < 24*time.Hour || valid > MaxTokenValid {
 		return Token{}, "", Invalid("Validity must be 1 to 365 days.")
 	}
-	raw := make([]byte, 20)
-	_, _ = rand.Read(raw)
+	raw, err := RandomBytes(20)
+	if err != nil {
+		return Token{}, "", err
+	}
 	secret := tokenPrefix + strings.ToLower(base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(raw))
 	prefix := secret[:len(tokenPrefix)+6]
 	var tok Token
-	err := c.inTx(ctx, func(q *dbq.Queries) error {
+	err = c.inTx(ctx, func(q *dbq.Queries) error {
 		row, err := q.InsertToken(ctx, dbq.InsertTokenParams{
 			UserID: u.ID, Name: name, Prefix: prefix, TokenHash: hashToken(secret), ExpiresAt: time.Now().Add(valid),
 		})

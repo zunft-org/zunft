@@ -4,11 +4,18 @@
 
 	// A unified diff, file by file, with old and new line numbers. Parsed by jsdiff; every
 	// line is rendered as text. `marks` says at a file's line what a review found in it (see
-	// fileMarks in reviews.ts), so the files QA commented on stand out in the list.
+	// fileMarks in reviews.ts), so the files QA commented on stand out in the list; `pins` names
+	// the new lines the review's comments sit on, so they stand out in the diff itself.
 	let {
 		diff,
-		marks = {}
-	}: { diff: string; marks?: Record<string, { words: string; severity: string }> } = $props();
+		marks = {},
+		pins = {}
+	}: {
+		diff: string;
+		marks?: Record<string, { words: string; severity: string }>;
+		/** New line numbers with a review comment, by file (reviews.ts' pinLines). */
+		pins?: Record<string, number[]>;
+	} = $props();
 
 	type Row = {
 		kind: 'ctx' | 'add' | 'del' | 'hunk' | 'note';
@@ -103,7 +110,11 @@
 					<table class="w-full border-collapse font-mono text-xs leading-5">
 						<tbody>
 							{#each f.rows as r, i (i)}
-								<tr class={rowClass[r.kind]}>
+								{@const pinned = r.new != null && pins[f.name]?.includes(r.new)}
+								<tr
+									class={cn(rowClass[r.kind], pinned && 'bg-warning/10')}
+									title={pinned ? 'QA commented on this line.' : undefined}
+								>
 									{#if r.kind === 'hunk' || r.kind === 'note'}
 										<td colspan="4" class="px-3 py-0.5 whitespace-pre">{r.text}</td>
 									{:else}

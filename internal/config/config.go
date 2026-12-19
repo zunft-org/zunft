@@ -21,7 +21,7 @@ type Config struct {
 	// Listen address of the HTTP server (`serve` and `dev`).
 	Addr string `env:"ADDR" envDefault:":8070"`
 	// Listen address for what runs and Mem0 talk to, never routed through the ingress: the
-	// model proxy, MCP for runs and the runner API (server), the git and module proxy (worker).
+	// model proxy, MCP for runs and the runner API (server), the git proxy (worker).
 	InternalAddr string `env:"INTERNAL_ADDR" envDefault:":8071"`
 	// Listen address for Prometheus metrics and Go's profiler, for operators. Runs can't
 	// reach it.
@@ -112,8 +112,9 @@ type Config struct {
 	ReviewTokenBudget int `env:"REVIEW_TOKEN_BUDGET" envDefault:"10000000"`
 	// OpenCodeReview (D134): run alibaba/open-code-review in native mode beside QA's review of a
 	// pull request, and merge its findings into QA's review before it is posted. Needs the ocr
-	// CLI and config/ocr in the run image.
-	ReviewOCR bool `env:"REVIEW_OCR" envDefault:"false"`
+	// CLI and config/ocr in the run image, which Zunft's own image ships; the pass's verdict
+	// never counts, so it is on by default.
+	ReviewOCR bool `env:"REVIEW_OCR" envDefault:"true"`
 	// Repository summaries (D77): how many Indexer runs at once, how often a repository whose
 	// default branch moves is summarised again, and each run's token budget and time limit.
 	SummaryParallel    int           `env:"SUMMARY_PARALLEL" envDefault:"2"`
@@ -248,6 +249,14 @@ type Config struct {
 	// On SIGTERM: report not ready and keep serving for this long before shutting down, so
 	// load balancers stop sending requests first (e.g. 5s behind a Kubernetes Service).
 	ShutdownDelay time.Duration `env:"SHUTDOWN_DELAY" envDefault:"0s"`
+
+	// The derived forms of Night, TimeZone, DependencyCommands and FetchEnv, filled in Load
+	// once: validation and use read the same values, and only the one parse can go stale. A
+	// Config built by hand re-derives them on demand.
+	derived            bool
+	nightFrom, nightTo int
+	loc                *time.Location
+	depCmds, fetchEnv  []string
 }
 
 const prefix = "ZUNFT_"
@@ -283,11 +292,15 @@ func Load() (Config, error) {
 	if cfg.LLMStartConcurrent < 1 || cfg.LLMMaxConcurrent < 1 || cfg.LLMMaxConcurrentNight < 1 {
 		return cfg, errors.New("ZUNFT_LLM_START_CONCURRENT, ZUNFT_LLM_MAX_CONCURRENT and ZUNFT_LLM_MAX_CONCURRENT_NIGHT must be at least 1")
 	}
-	if _, _, err := ParseWindow(cfg.Night); err != nil {
+	if cfg.nightFrom, cfg.nightTo, err = ParseWindow(cfg.Night); err != nil {
 		return cfg, fmt.Errorf("invalid ZUNFT_NIGHT %q: %w", cfg.Night, err)
 	}
-	if _, err := cfg.Location(); err != nil {
+	if cfg.TimeZone == "" {
+		cfg.loc = time.Local
+	} else if loc, err := time.LoadLocation(cfg.TimeZone); err != nil {
 		return cfg, fmt.Errorf("invalid ZUNFT_TIMEZONE %q: %w", cfg.TimeZone, err)
+	} else {
+		cfg.loc = loc
 	}
 	if !slices.Contains([]string{"kubernetes", "docker", "process", "none"}, cfg.RunBackend) {
 		return cfg, fmt.Errorf("invalid ZUNFT_RUN_BACKEND %q: expected kubernetes, docker, process or none", cfg.RunBackend)
@@ -309,9 +322,10 @@ func Load() (Config, error) {
 	cfg.ServerURL = strings.TrimRight(cfg.ServerURL, "/")
 	cfg.RunGitURL = strings.TrimRight(cmp.Or(cfg.RunGitURL, cfg.RunURL), "/")
 	cfg.RunWorkerURL = strings.TrimRight(cmp.Or(cfg.RunWorkerURL, cfg.RunGitURL), "/")
-	if _, err := cfg.FetchEnvList(); err != nil {
+	if cfg.fetchEnv, err = parseFetchEnv(cfg.FetchEnv); err != nil {
 		return cfg, err
 	}
+	cfg.depCmds = parseDependencyCommands(cfg.DependencyCommands)
 	if u, err := url.Parse(cfg.Mem0URL); err != nil || u.Scheme == "" || u.Host == "" {
 		return cfg, fmt.Errorf("invalid ZUNFT_MEM0_URL %q: expected something like http://zunft-mem0:8000", cfg.Mem0URL)
 	}
@@ -330,6 +344,7 @@ func Load() (Config, error) {
 		secure := strings.HasPrefix(cfg.BaseURL, "https://")
 		cfg.CookieSecure = &secure
 	}
+	cfg.derived = true
 	return cfg, nil
 }
 
@@ -363,8 +378,21 @@ func (c Config) TimeZoneName() string {
 	return ""
 }
 
+// NightWindow is Night's daily window in minutes after midnight, as Load parsed it; a Config
+// built by hand parses it on demand.
+func (c Config) NightWindow() (from, to int) {
+	if c.derived {
+		return c.nightFrom, c.nightTo
+	}
+	from, to, _ = ParseWindow(c.Night)
+	return from, to
+}
+
 // Location is the time zone for working hours and night.
 func (c Config) Location() (*time.Location, error) {
+	if c.derived {
+		return c.loc, nil
+	}
 	if c.TimeZone == "" {
 		return time.Local, nil
 	}
@@ -445,16 +473,25 @@ var DefaultDependencyCommands = []string{
 
 // DependencyCommandList returns the commands that need no engineer's approval in any repository:
 // ZUNFT_DEPENDENCY_COMMANDS' lines without blank ones and those starting with #, the defaults
-// when it isn't set, and none for "none".
+// when it isn't set, and none for "none". A loaded Config returns what Load parsed.
 func (c Config) DependencyCommandList() []string {
-	switch strings.TrimSpace(c.DependencyCommands) {
+	if c.derived {
+		return slices.Clone(c.depCmds)
+	}
+	return parseDependencyCommands(c.DependencyCommands)
+}
+
+// parseDependencyCommands is DependencyCommandList's parse, shared with Load so the validation
+// and the use read the same values.
+func parseDependencyCommands(raw string) []string {
+	switch strings.TrimSpace(raw) {
 	case "":
 		return slices.Clone(DefaultDependencyCommands)
 	case "none":
 		return nil
 	}
 	var out []string
-	for line := range strings.SplitSeq(c.DependencyCommands, "\n") {
+	for line := range strings.SplitSeq(raw, "\n") {
 		line = strings.TrimSpace(line)
 		if line != "" && !strings.HasPrefix(line, "#") && !slices.Contains(out, line) {
 			out = append(out, line)
@@ -464,10 +501,19 @@ func (c Config) DependencyCommandList() []string {
 }
 
 // FetchEnvList returns ZUNFT_FETCH_ENV's settings as NAME=value, one per line; blank lines and
-// lines starting with # are left out.
+// lines starting with # are left out. A loaded Config returns what Load parsed.
 func (c Config) FetchEnvList() ([]string, error) {
+	if c.derived {
+		return c.fetchEnv, nil
+	}
+	return parseFetchEnv(c.FetchEnv)
+}
+
+// parseFetchEnv is FetchEnvList's parse, shared with Load so the validation and the use read
+// the same values.
+func parseFetchEnv(raw string) ([]string, error) {
 	var out []string
-	for line := range strings.SplitSeq(c.FetchEnv, "\n") {
+	for line := range strings.SplitSeq(raw, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue

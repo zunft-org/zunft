@@ -11,6 +11,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"zunft/internal/modeljson"
+	"zunft/internal/xtext"
 )
 
 // An agent's result counts once it calls its submit tool. Small models sometimes write the
@@ -70,6 +71,6 @@ func (r *runner) submitAnswer(ctx context.Context, b Briefing, answer string) (s
 		r.note(fmt.Sprintf("The agent wrote the arguments of %s as its answer instead of calling it. The runner made the call with them, and Zunft took it.", b.SubmitTool))
 		return true, ""
 	}
-	r.note(fmt.Sprintf("The agent wrote the arguments of %s as its answer instead of calling it. The runner made the call with them, and the tool refused it: %s", b.SubmitTool, tail(problem, 1000)))
+	r.note(fmt.Sprintf("The agent wrote the arguments of %s as its answer instead of calling it. The runner made the call with them, and the tool refused it: %s", b.SubmitTool, xtext.Tail(problem, 1000)))
 	return false, problem
 }

@@ -72,6 +72,16 @@ func (w *repoSyncWorker) Work(ctx context.Context, job *river.Job[RepoSyncArgs])
 			return rerr
 		}
 		if err == nil {
+			if r.DefaultBranch == "" {
+				// The source never said which branch is the default (a repository without commits
+				// yet); the clone's HEAD names it now. Put the name on the row, so runs and pushes
+				// have a default to start from.
+				if branch, rerr := w.cache.ResolvedDefault(ctx, repocache.Repo{ID: r.ID, Remote: r.Remote}); rerr == nil && branch != "" {
+					if uerr := w.runs.SetDefaultBranch(ctx, r.ID, branch); uerr != nil {
+						w.log.Warn("repo cache: name the default branch", "repo", r.Name, "err", uerr)
+					}
+				}
+			}
 			if w.after != nil {
 				w.after(ctx, r, head)
 			}

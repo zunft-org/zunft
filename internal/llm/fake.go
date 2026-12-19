@@ -155,15 +155,13 @@ func (f *Fake) chat(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":{"message":"invalid JSON"}}`, http.StatusBadRequest)
 		return
 	}
-	var system, lastUser strings.Builder
+	var lastUser strings.Builder
 	prompt := 0
 	results := 0 // tools' results since the last user message
 	for _, m := range req.Messages {
 		t := m.text()
 		prompt += len(t)
 		switch m.Role {
-		case "system":
-			system.WriteString(t)
 		case "user":
 			lastUser.Reset()
 			lastUser.WriteString(t)
@@ -173,7 +171,7 @@ func (f *Fake) chat(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	jsonOut := req.ResponseFormat != nil && req.ResponseFormat.Type == "json_object"
-	reply := f.reply(system.String(), lastUser.String(), jsonOut)
+	reply := f.reply(lastUser.String(), jsonOut)
 	var call *FakeCall
 	for _, r := range f.script.Rules {
 		if len(r.Calls) == 0 || !r.re.MatchString(lastUser.String()) {
@@ -263,14 +261,20 @@ func (f *Fake) chat(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// mem0ExtractMarker is the line Zunft's memory service puts in the custom instructions of every
+// extraction call it makes (mem0/app.py). The fake recognises extraction by it, so a mem0ai
+// upgrade rewording the upstream "Memory Extractor" prompt can't silently change what dev and CI
+// see: without the marker, an extraction call would get the plain default instead of one fact.
+const mem0ExtractMarker = "zunft-mem0-extract"
+
 // reply picks the answer: a scripted rule, Mem0's extraction, or the default.
-func (f *Fake) reply(system, lastUser string, jsonOut bool) string {
+func (f *Fake) reply(lastUser string, jsonOut bool) string {
 	for _, r := range f.script.Rules {
 		if r.re.MatchString(lastUser) {
 			return r.Reply
 		}
 	}
-	if jsonOut && strings.Contains(system, "Memory Extractor") {
+	if jsonOut && strings.Contains(lastUser, mem0ExtractMarker) {
 		// Mem0's extraction: keep the new messages as one fact.
 		var facts []map[string]string
 		if text := mem0NewMessages(lastUser); text != "" {

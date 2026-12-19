@@ -24,6 +24,7 @@ import (
 	"zunft/internal/dependencies"
 	"zunft/internal/enum"
 	"zunft/internal/runs"
+	"zunft/internal/xtext"
 )
 
 // Tickets (work items): what the Engineer implements
@@ -297,6 +298,26 @@ func (s *Service) QueueEngineer(ctx context.Context, tx pgx.Tx, q *dbq.Queries, 
 	return s.queueEngineer(ctx, tx, q, by, actor, wi, enum.RunStart, nil)
 }
 
+// MakeTicket inserts a ticket, records it in the audit log, and starts the Engineer on it, in
+// the caller's transaction. start is false where the ticket waits for an earlier ticket's
+// change: the worker's sweep starts it once that change is checked (D144). extra is the audit
+// entry's detail, which every maker fills for what it knows.
+func (s *Service) MakeTicket(ctx context.Context, tx pgx.Tx, q *dbq.Queries, actor core.Actor, in dbq.InsertWorkItemParams, extra map[string]any, start bool) (dbq.WorkItem, error) {
+	wi, err := q.InsertWorkItem(ctx, in)
+	if err != nil {
+		return dbq.WorkItem{}, err
+	}
+	if err := core.WriteAudit(ctx, q, actor, "work_item.create", wi.ID.String(), extra); err != nil {
+		return dbq.WorkItem{}, err
+	}
+	if start {
+		if _, err := s.QueueEngineer(ctx, tx, q, in.CreatedBy, actor, wi); err != nil {
+			return dbq.WorkItem{}, err
+		}
+	}
+	return wi, nil
+}
+
 // StartReadyDependents starts the Engineers on the plan's tickets whose dependency's change is
 // checked by now (D144): a design's dependent ticket waits for the change it builds on, and
 // begins once that change is ready or under review, so it can build against the new code. The
@@ -366,11 +387,12 @@ func (s *Service) queueEngineer(ctx context.Context, tx pgx.Tx, q *dbq.Queries, 
 	if reason != enum.RunInput && reason.Continues() != (continues != nil) {
 		return runs.Run{}, fmt.Errorf("an Engineer run for %q: continues a run = %v", reason, continues != nil)
 	}
-	r, err := s.runs.Queue(ctx, tx, q, runs.NewRun{Kind: runs.KindTicket, Repo: wi.RepoID, By: by, WorkItem: &wi.ID, Reason: reason, Continues: continues})
+	r, err := s.runs.QueueTracked(ctx, tx, q, actor, runs.NewRun{Kind: runs.KindTicket, Repo: wi.RepoID, By: by, WorkItem: &wi.ID, Reason: reason, Continues: continues},
+		map[string]any{"role": runs.RoleEngineer, "workItem": wi.ID.String(), "reason": reason})
 	if err != nil {
 		return runs.Run{}, err
 	}
-	return r, core.WriteAudit(ctx, q, actor, "run.start", r.ID.String(), map[string]any{"role": runs.RoleEngineer, "workItem": wi.ID.String(), "reason": reason})
+	return r, nil
 }
 
 // ticketChange is the commit an Engineer run starts from: its ticket's base; for a follow-up fix
@@ -488,10 +510,11 @@ func (s *Service) briefTicket(ctx context.Context, run runs.Run, repo runs.Repo,
 		return err
 	}
 	// The repositories related to this one, which the Engineer may read (D91).
-	b.Vars["Neighbours"], err = s.runs.ReadsText(ctx, run.ID)
+	neighbours, err := s.runs.ReadsText(ctx, run.ID)
 	if err != nil {
 		return err
 	}
+	xtext.SetCommonBriefVars(b, b.Base, repo.DefaultBranch, neighbours)
 	// The repository's pull request template, for the run to draft the change's pull request from
 	// (D124). Where the run can't get one — the App isn't installed on the repository, or it has
 	// no template — it proposes without one.
@@ -499,24 +522,10 @@ func (s *Service) briefTicket(ctx context.Context, run runs.Run, repo runs.Repo,
 		if tpl, err := s.pullTemplates(ctx, repo); err != nil {
 			s.log.Warn("engineer: the repository's pull request template", "repo", repo.Name, "err", err)
 		} else if tpl != "" {
-			b.Vars["PullRequestTemplate"] = clipTemplate(tpl)
+			b.Vars["PullRequestTemplate"] = xtext.Clip(tpl, xtext.BriefingCap)
 		}
 	}
 	return nil
-}
-
-// briefingTemplateSize is how much of a repository's pull request template an Engineer run's
-// brief may show: enough to answer every section, not so much that it crowds the ticket out.
-const briefingTemplateSize = 6000
-
-// clipTemplate keeps at most briefingTemplateSize characters of a pull request template, to
-// describe what an engineer can edit.
-func clipTemplate(tpl string) string {
-	runes := []rune(tpl)
-	if len(runes) <= briefingTemplateSize {
-		return tpl
-	}
-	return string(runes[:briefingTemplateSize]) + "\n…"
 }
 
 // engineerAgain starts the Engineer on the run's ticket again.
@@ -623,35 +632,29 @@ func (s *Service) workItemFrom(ctx context.Context, wi dbq.WorkItem) (WorkItem, 
 		return out, err
 	}
 	out.PullRequests = []runs.PullRequest{}
-	for _, p := range prs {
-		pp := runs.PullRequestFrom(p)
-		if pp.Checks, err = s.pullChecks(ctx, p.ID); err != nil {
+	for i := range prs {
+		p := runs.PullRequestFrom(prs[i])
+		if p.Checks, err = s.pullChecks(ctx, prs[i].ID); err != nil {
 			return out, err
 		}
-		if pp.Conflicts, pp.ConflictRun, err = s.pullConflicts(ctx, p.ID); err != nil {
+		if p.Conflicts, p.ConflictRun, err = s.pullConflicts(ctx, prs[i].ID); err != nil {
 			return out, err
 		}
-		out.PullRequests = append(out.PullRequests, pp)
-	}
-	pr, err := s.q.PullRequestForWorkItem(ctx, &wi.ID)
-	switch {
-	case errors.Is(err, pgx.ErrNoRows):
-	case err != nil:
-		return out, err
-	default:
-		p := runs.PullRequestFrom(pr)
-		if p.Checks, err = s.pullChecks(ctx, pr.ID); err != nil {
-			return out, err
+		out.PullRequests = append(out.PullRequests, p)
+		// The ticket's pull request in its own repository is the one the outbox pushed it with;
+		// the list above already carries its checks and conflicts.
+		if prs[i].RepoID == wi.RepoID {
+			out.PullRequest = &out.PullRequests[len(out.PullRequests)-1]
 		}
-		if p.Conflicts, p.ConflictRun, err = s.pullConflicts(ctx, pr.ID); err != nil {
-			return out, err
-		}
-		out.PullRequest = &p
 	}
 	return out, nil
 }
 
 var nonSlug = regexp.MustCompile(`[^a-z0-9]+`)
+
+// BranchPrefix is the start of every branch an Engineer run commits on, so its branches are
+// Zunft's to push over, alone and recognisably (the outbox and the worker match on it too).
+const BranchPrefix = "zunft/"
 
 // BranchName is the branch an Engineer run commits on: zunft/<ticket>-<words of its title>.
 func BranchName(workItem uuid.UUID, title string) string {
@@ -659,7 +662,7 @@ func BranchName(workItem uuid.UUID, title string) string {
 	if len(slug) > 40 {
 		slug = strings.TrimRight(slug[:40], "-")
 	}
-	name := "zunft/" + workItem.String()[:8]
+	name := BranchPrefix + workItem.String()[:8]
 	if slug != "" {
 		name += "-" + slug
 	}

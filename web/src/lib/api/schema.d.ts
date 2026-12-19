@@ -313,6 +313,23 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/dependency-requests/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** One dependency request, by id */
+		get: operations['get-dependency-request'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/dependency-requests/{id}/approve': {
 		parameters: {
 			query?: never;
@@ -4556,6 +4573,37 @@ export interface operations {
 			};
 		};
 	};
+	'get-dependency-request': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description OK */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DependencyRequest'];
+				};
+			};
+			/** @description Error */
+			default: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ErrorModel'];
+				};
+			};
+		};
+	};
 	'approve-dependency-request': {
 		parameters: {
 			query?: never;
@@ -4881,6 +4929,8 @@ export interface operations {
 			query?: {
 				/** @description Only findings with this status */
 				status?: 'new' | 'acknowledged' | 'resolved' | 'dismissed' | '';
+				/** @description Only findings of this repository, by its name */
+				repo?: string;
 				limit?: number;
 			};
 			header?: never;

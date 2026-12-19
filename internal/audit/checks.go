@@ -14,8 +14,11 @@ import (
 	"zunft/internal/core"
 	"zunft/internal/db/dbq"
 	"zunft/internal/enum"
+	"zunft/internal/findings"
 	"zunft/internal/modeljson"
 	"zunft/internal/runs"
+	"zunft/internal/sandbox"
+	"zunft/internal/xtext"
 )
 
 // Checking a finding again (D104): a finding's case ends only once the Auditor no longer sees the
@@ -154,7 +157,7 @@ func (s *Service) FindingChecks(ctx context.Context, caseID uuid.UUID) ([]Findin
 // absolute, under the directory its checkout is in, or starting with "./".
 func repoPath(path string) string {
 	p := strings.TrimSpace(path)
-	for _, own := range []string{"/home/agent/work/repo/", "./"} {
+	for _, own := range []string{sandbox.RepoDir + "/", "./"} {
 		p = strings.TrimPrefix(p, own)
 	}
 	return p
@@ -228,12 +231,7 @@ func (s *Service) briefFindingCheck(ctx context.Context, run runs.Run, repo runs
 	b.Title = "Check again: " + f.Title
 	b.Vars["Title"], b.Vars["Severity"], b.Vars["Explanation"], b.Vars["Fix"] = f.Title, f.Severity, f.Explanation, f.Fix
 	b.Vars["DefaultBranch"] = repo.DefaultBranch
-	var ev []struct {
-		Label   string `json:"label"`
-		Path    string `json:"path"`
-		Line    int    `json:"line"`
-		Snippet string `json:"snippet"`
-	}
+	var ev []findings.Evidence
 	_ = json.Unmarshal(f.Evidence, &ev)
 	var places []string
 	for _, e := range ev {
@@ -246,7 +244,7 @@ func (s *Service) briefFindingCheck(ctx context.Context, run runs.Run, repo runs
 		}
 		line := fmt.Sprintf("- `%s`: %s", at, e.Label)
 		if sn := strings.TrimSpace(e.Snippet); sn != "" {
-			line += "\n\n  ```\n  " + strings.ReplaceAll(clipText(sn, 1500), "\n", "\n  ") + "\n  ```"
+			line += "\n\n  ```\n  " + strings.ReplaceAll(xtext.Clip(sn, 1500), "\n", "\n  ") + "\n  ```"
 		}
 		places = append(places, line)
 	}
@@ -265,11 +263,4 @@ func (s *Service) briefFindingCheck(ctx context.Context, run runs.Run, repo runs
 	}
 	b.Vars["Work"] = strings.Join(work, "\n")
 	return nil
-}
-
-func clipText(s string, n int) string {
-	if r := []rune(s); len(r) > n {
-		return string(r[:n]) + "…"
-	}
-	return s
 }

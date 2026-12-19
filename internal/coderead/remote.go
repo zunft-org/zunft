@@ -3,8 +3,6 @@ package coderead
 import (
 	"bytes"
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
@@ -18,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"zunft/internal/core"
+	"zunft/internal/secretbox"
 )
 
 // The clones are the worker's, and the chat runs in the server: the worker serves the three reads
@@ -30,10 +29,12 @@ func Token(secretKey string) string {
 	if secretKey == "" {
 		return ""
 	}
-	m := hmac.New(sha256.New, []byte(secretKey))
-	m.Write([]byte("zunft code reads"))
-	return hex.EncodeToString(m.Sum(nil))
+	return hex.EncodeToString(secretbox.Derive([]byte(secretKey), codeReadTokenPurpose))
 }
+
+// codeReadTokenPurpose is the purpose Token derives: change it and the server can't read code
+// any more, so it stays put.
+const codeReadTokenPurpose = "zunft code reads"
 
 type request struct {
 	Repo    uuid.UUID `json:"repo"`

@@ -126,14 +126,9 @@ type Services struct {
 	Cases *cases.Service
 	// Chat: what the chat keeps (D116), here the cases the model suggested to people.
 	Chat *chat.Store
-	// Threads: the chat in the UI (D117). Its Ask answers a question as a stream, outside the
-	// API, for a logged-in person.
+	// Threads: the chat in the UI (D117). The API's handlers list, get and delete threads; its
+	// Ask endpoint answers a question as a stream at /api/chat/ask, mounted by serve().
 	Threads *chat.Threads
-	// Briefings: get_briefing, for laptops' tools and the chat's. Outside the API.
-	Briefings *briefing.Builder
-	// ModelEndpoint is Zunft's model endpoint for people's harnesses at /v1/ (D116), outside the
-	// API: it takes personal tokens.
-	ModelEndpoint http.Handler
 	// RepoSync queues fetching a repository into the repo cache.
 	RepoSync func(ctx context.Context, id uuid.UUID) error
 	// StartFixes triggers Zunft's automatic fixes (D95): the Danger zone's reset calls it after
@@ -141,12 +136,25 @@ type Services struct {
 	StartFixes func(ctx context.Context) error
 	// Log is the server's logger.
 	Log *slog.Logger
-	// GitHubWebhook receives GitHub's webhooks at /webhooks/github (D36), outside the API.
-	GitHubWebhook http.Handler
-	Sessions      *scs.SessionManager
-	Version       string
+	// Sessions is the web session manager, assigned when the services are built: the server's
+	// middleware and the API's logout use the same manager.
+	Sessions *scs.SessionManager
+	Version  string
 	// ContextWindow is the model's context window in tokens (ZUNFT_RUN_CONTEXT_WINDOW).
 	ContextWindow int
+}
+
+// ExtraHandlers are what serve() mounts outside the API: whole HTTP handlers and the builders
+// behind them. The API's own handlers get what they need through Services; these never enter
+// api.Register.
+type ExtraHandlers struct {
+	// GitHubWebhook receives GitHub's webhooks at /webhooks/github (D36).
+	GitHubWebhook http.Handler
+	// ModelEndpoint is the model endpoint for people's harnesses at /v1/ (D116); it takes
+	// personal tokens, not the session cookie.
+	ModelEndpoint http.Handler
+	// Briefings: get_briefing, for laptops' tools and the chat's, behind the MCP server.
+	Briefings *briefing.Builder
 }
 
 type Out[T any] struct{ Body T }

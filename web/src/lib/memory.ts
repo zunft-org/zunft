@@ -1,6 +1,7 @@
 import type { QueryClient } from '@tanstack/svelte-query';
 import { toast } from 'svelte-sonner';
 import { api, unwrap, type MemoryEntry } from '#lib/api/client.js';
+import { invalidate } from '#lib/invalidate.js';
 
 export type SharedScope = 'repo' | 'team' | 'global';
 
@@ -25,9 +26,7 @@ export function scopeLabel(e: Pick<MemoryEntry, 'scope' | 'scopeRef'>): string {
 
 /** Refreshes everything memory-related after a change. */
 export function refresh(qc: QueryClient) {
-	void qc.invalidateQueries({ queryKey: ['memory'] });
-	void qc.invalidateQueries({ queryKey: ['refusals'] });
-	void qc.invalidateQueries({ queryKey: ['approvals-summary'] });
+	invalidate(qc, ['memory', 'refusals', 'approvals-summary']);
 }
 
 /** Runs a change, shows a toast, refreshes the lists. Returns whether it worked. */

@@ -12,7 +12,7 @@
 	import Markdown from '#lib/components/Markdown.svelte';
 	import Prose from '#lib/components/Prose.svelte';
 	import Section from '#lib/components/Section.svelte';
-	import { fileMarks } from '#lib/reviews.js';
+	import { fileMarks, pinLines } from '#lib/reviews.js';
 	import { timeAgo } from '#lib/format.js';
 	import type { ChangeSet } from '#lib/api/client.js';
 
@@ -33,6 +33,7 @@
 	const added = $derived(cs.files.reduce((n, f) => n + f.added, 0));
 	const deleted = $derived(cs.files.reduce((n, f) => n + f.deleted, 0));
 	const marks = $derived(cs.qa?.review ? fileMarks(cs.qa.review) : {});
+	const pins = $derived(cs.qa?.review ? pinLines(cs.qa.review) : {});
 
 	async function copy(text: string) {
 		try {
@@ -205,7 +206,7 @@
 				<span class="font-mono text-xs text-destructive">−{deleted}</span>
 				· <span class="font-mono text-xs">{cs.branch}</span>
 			{/snippet}
-			{#if cs.diff}<DiffView diff={cs.diff} {marks} />{/if}
+			{#if cs.diff}<DiffView diff={cs.diff} {marks} {pins} />{/if}
 		</Section>
 	{/if}
 </div>

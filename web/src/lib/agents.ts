@@ -80,6 +80,11 @@ export const agents: Agent[] = [
 
 const byRole = new Map(agents.map((a) => [a.role as string, a]));
 
+/** Whether a role is one of the guild's agents (a run's `role` value); GitHub's stages ask it. */
+export function isAgentRole(role: string): boolean {
+	return byRole.has(role);
+}
+
 /** The agent for a run's role; unknown roles get the Engineer's look under their own name. */
 export function agentOf(role: string): Agent {
 	return byRole.get(role) ?? { ...byRole.get('engineer')!, role: role as Role, name: role };

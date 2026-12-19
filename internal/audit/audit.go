@@ -9,11 +9,12 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"strings"
 
 	"zunft/internal/findings"
+	"zunft/internal/quote"
 	"zunft/internal/repocache"
 	"zunft/internal/runs"
+	"zunft/internal/xtext"
 )
 
 // Recorder records an Auditor run's audit once the run ended (D81): each finding it reported is
@@ -52,10 +53,9 @@ func (rec *Recorder) Record(ctx context.Context, run runs.Run) error {
 		if l, ok := files[p]; ok {
 			return l
 		}
-		b, err := repocache.ReadFile(ctx, dir, a.Commit, p, 64<<20)
-		var l []string
-		if err == nil {
-			l = strings.Split(strings.TrimSuffix(string(b), "\n"), "\n")
+		l, err := repocache.Lines(ctx, dir, a.Commit, p)
+		if err != nil {
+			l = nil
 		}
 		files[p] = l
 		return l
@@ -68,7 +68,7 @@ func (rec *Recorder) Record(ctx context.Context, run runs.Run) error {
 	}
 	evidence := func(f AuditFinding) findings.Evidence {
 		ev := findings.Evidence{Label: fmt.Sprintf("%s:%d", f.Path, f.Line), Repo: repo.Name, Path: f.Path, Line: f.Line, Commit: a.Commit}
-		ev.Snippet, ev.SnippetStart = Snippet(read(f.Path), f.Line)
+		ev.Snippet, ev.SnippetStart = quote.Snippet(read(f.Path), f.Line)
 		return ev
 	}
 	var results []findings.Result
@@ -87,7 +87,7 @@ func (rec *Recorder) Record(ctx context.Context, run runs.Run) error {
 		}
 		byKey[key] = len(results)
 		results = append(results, findings.Result{
-			Detector: "auditor:" + f.Category, Fingerprint: key, Domain: AuditCategories[f.Category], Severity: f.Severity,
+			Detector: findings.DetectorPrefix + f.Category, Fingerprint: key, Domain: AuditCategories[f.Category], Severity: f.Severity,
 			Title: f.Title, Explanation: f.Explanation, Fix: f.Fix, Services: f.Services,
 			Evidence: []findings.Evidence{evidence(f)},
 		})
@@ -95,7 +95,7 @@ func (rec *Recorder) Record(ctx context.Context, run runs.Run) error {
 	var resolve []findings.Resolution
 	if done {
 		for _, r := range a.Resolutions {
-			resolve = append(resolve, findings.Resolution{ID: r.Finding, Reason: fmt.Sprintf("The Auditor saw it fixed at %s: %s", short(a.Commit), r.Reason)})
+			resolve = append(resolve, findings.Resolution{ID: r.Finding, Reason: fmt.Sprintf("The Auditor saw it fixed at %s: %s", xtext.Short(a.Commit, 8), r.Reason)})
 		}
 	}
 	open, err := store.OpenInRepo(ctx, repo.ID)
@@ -104,39 +104,13 @@ func (rec *Recorder) Record(ctx context.Context, run runs.Run) error {
 	}
 	for _, f := range open {
 		if len(f.Evidence) > 0 && f.Evidence[0].Path != "" && count(f.Evidence[0].Path) < 0 {
-			resolve = append(resolve, findings.Resolution{ID: f.ID, Reason: fmt.Sprintf("Its file %s is gone at %s.", f.Evidence[0].Path, short(a.Commit))})
+			resolve = append(resolve, findings.Resolution{ID: f.ID, Reason: fmt.Sprintf("Its file %s is gone at %s.", f.Evidence[0].Path, xtext.Short(a.Commit, 8))})
 		}
 	}
 	opened, resolved, err := store.Record(ctx, repo.ID, run.ID, results, resolve)
 	if err != nil {
 		return err
 	}
-	log.Info("audit: recorded", "repo", repo.Name, "commit", short(a.Commit), "found", len(results), "new", opened, "dropped", dropped, "resolved", resolved)
+	log.Info("audit: recorded", "repo", repo.Name, "commit", xtext.Short(a.Commit, 8), "found", len(results), "new", opened, "dropped", dropped, "resolved", resolved)
 	return rec.Audits.CompleteAudit(ctx, a.ID, done, len(results), dropped, resolved, reason)
-}
-
-// Snippet is the lines around a reported line, each cut to a readable length, for the finding to
-// show the code it's about. Line numbers start at 1.
-func Snippet(lines []string, line int) (string, int) {
-	const around, width = 3, 240
-	if line < 1 || line > len(lines) {
-		return "", 0
-	}
-	from, to := max(1, line-around), min(len(lines), line+around)
-	out := make([]string, 0, to-from+1)
-	for _, l := range lines[from-1 : to] {
-		l = strings.TrimRight(l, "\r")
-		if r := []rune(l); len(r) > width {
-			l = string(r[:width]) + " …"
-		}
-		out = append(out, l)
-	}
-	return strings.Join(out, "\n"), from
-}
-
-func short(sha string) string {
-	if len(sha) > 8 {
-		return sha[:8]
-	}
-	return sha
 }

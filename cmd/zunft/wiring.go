@@ -24,6 +24,7 @@ import (
 	"zunft/internal/api"
 	"zunft/internal/architect"
 	"zunft/internal/audit"
+	"zunft/internal/auth"
 	"zunft/internal/briefing"
 	"zunft/internal/cases"
 	"zunft/internal/catalog"
@@ -177,7 +178,30 @@ func build(cmd string, cfg config.Config, pool *pgxpool.Pool, log *slog.Logger) 
 		return r.Remote, err
 	}, gitauth.Lookup(srcSvc.Credential))
 	jiraSvc := jira.New(pool, jira.Config{Box: box, Queue: jobs, AllowHTTP: cfg.AllowLocalRepos}, log)
-	runSvc.WithJira(jiraSvc)
+	// The issues a task mentions go into its briefing over Jira (step 9d): whether any project
+	// is connected, as the prompt's Jira variable, and each mentioned issue's text, as Issues.
+	// The core never knows the tracker (D107); this hook is the wiring's.
+	runSvc.WithIssues(func(ctx context.Context, title, description, head string) (map[string]string, error) {
+		vars := map[string]string{}
+		connected, err := jiraSvc.Connected(ctx)
+		if err != nil || !connected {
+			return vars, err
+		}
+		vars["Jira"] = "yes"
+		issues, more, err := jiraSvc.Mentioned(ctx, title, description, head)
+		if err != nil {
+			return vars, err
+		}
+		var parts []string
+		for _, is := range issues {
+			parts = append(parts, strings.TrimSpace(is.Text(runs.BriefingIssueSize)))
+		}
+		if len(more) > 0 {
+			parts = append(parts, "Also mentioned: "+strings.Join(more, ", ")+". Read them with "+runs.ToolPrefix+"get_jira_issue.")
+		}
+		vars["Issues"] = strings.Join(parts, "\n\n")
+		return vars, nil
+	})
 	cache, err := repoCache(cfg, gitAuth)
 	if err != nil {
 		return nil, err
@@ -272,8 +296,8 @@ func (z *zunft) run(ctx context.Context) error {
 	g.Go(func() error { return serveInternal(ctx, cfg.InternalAddr, internal, log) })
 	g.Go(func() error { return serveOps(ctx, cfg.OpsAddr, z.reg, log) })
 	if z.serves() {
-		svc := z.apiServices(f)
-		g.Go(func() error { return serve(ctx, cfg, z.pool, svc, log) })
+		svc, extra := z.apiServices(f)
+		g.Go(func() error { return serve(ctx, cfg, z.pool, svc, extra, log) })
 	}
 	if z.works() {
 		deps, err := z.workerDeps()
@@ -352,15 +376,20 @@ func (z *zunft) workerEndpoints(internal map[string]http.Handler) {
 	}
 }
 
-// apiServices is what the API's handlers call.
-func (z *zunft) apiServices(f *front) api.Services {
+// apiServices is what the API's handlers call. Sessions is assigned here, so the server's
+// middleware and the API's logout share one manager before serve() or Register sees the value.
+func (z *zunft) apiServices(f *front) (api.Services, api.ExtraHandlers) {
 	cfg, log := z.cfg, z.log
 	return api.Services{
-		Core: z.core, Memory: z.mem, Capacity: llm.NewReports(z.pool, proxySettings(cfg)), Set: z.ag, Names: z.names, Outbox: z.outbox, Catalog: z.cat, Relations: z.links, Planner: z.planner, Findings: z.findings, Sources: z.sources, Jira: z.jira, Cases: z.cases, Chat: z.chatStore, Threads: f.threads, Briefings: f.briefings, ModelEndpoint: f.modelEndpoint, Version: version, ContextWindow: cfg.RunContextWindow,
-		RepoSync:      z.jobs.EnqueueRepoSync,
-		StartFixes:    z.jobs.EnqueueFixSweep,
-		Log:           log,
+		Core: z.core, Memory: z.mem, Capacity: llm.NewReports(z.pool, proxySettings(cfg)), Set: z.ag, Names: z.names, Outbox: z.outbox, Catalog: z.cat, Relations: z.links, Planner: z.planner, Findings: z.findings, Sources: z.sources, Jira: z.jira, Cases: z.cases, Chat: z.chatStore, Threads: f.threads, Version: version, ContextWindow: cfg.RunContextWindow,
+		RepoSync:   z.jobs.EnqueueRepoSync,
+		StartFixes: z.jobs.EnqueueFixSweep,
+		Log:        log,
+		Sessions:   auth.NewSessionManager(z.pool, cfg),
+	}, api.ExtraHandlers{
 		GitHubWebhook: &pulls.Receiver{Pool: z.pool, Secret: cfg.GitHubWebhookSecret, Queue: z.jobs, Log: log},
+		ModelEndpoint: f.modelEndpoint,
+		Briefings:     f.briefings,
 	}
 }
 
@@ -603,10 +632,7 @@ var rolePriorities = map[string]llm.Priority{
 // modelProxy builds the model proxy: this replica's part of the shared gate, with its
 // hard-cap schedule, and the HTTP handler.
 func modelProxy(cfg config.Config, pool *pgxpool.Pool, store *llm.Store, metrics *llm.Metrics, runSvc *runs.Service, log *slog.Logger) (*llm.SharedGate, *llm.Proxy, error) {
-	from, to, err := config.ParseWindow(cfg.Night)
-	if err != nil {
-		return nil, nil, err
-	}
+	from, to := cfg.NightWindow()
 	loc, err := cfg.Location()
 	if err != nil {
 		return nil, nil, err

@@ -4,6 +4,7 @@
 	import { resolve } from '$app/paths';
 	import { toast } from 'svelte-sonner';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
+	import { invalidate } from '#lib/invalidate.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -113,9 +114,7 @@
 			}
 			newCase.open = false;
 			await goto(resolve('/(app)/work/cases/[id]', { id: caseId }));
-			for (const key of ['cases', 'case', 'work-items', 'review-requests', 'runs', 'findings']) {
-				void qc.invalidateQueries({ queryKey: [key] });
-			}
+			invalidate(qc, ['cases', 'case', 'work-items', 'review-requests', 'runs', 'findings']);
 		} catch (err) {
 			toast.error(err instanceof Error ? err.message : String(err));
 		} finally {

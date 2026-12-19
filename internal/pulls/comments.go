@@ -10,6 +10,7 @@ import (
 	"zunft/internal/gfm"
 	"zunft/internal/outbox"
 	"zunft/internal/runs"
+	"zunft/internal/xtext"
 )
 
 // noticeKind is which of a pull request's two notices a comment belongs to: the one about its
@@ -85,7 +86,7 @@ func checksNotice(pr dbq.PullRequest, failures []runs.CheckFailure, sign string)
 	var b strings.Builder
 	b.WriteString(gfm.Title(sign, "Zunft is fixing the failing checks"))
 	fmt.Fprintf(&b, "Checks failed on `%s` at `%s`. Zunft's Engineer is fixing them; a new commit will be pushed here.",
-		pr.HeadBranch, cut(pr.HeadSha, 8))
+		pr.HeadBranch, xtext.Short(pr.HeadSha, 8))
 	if len(failures) > 0 {
 		b.WriteString("\n\nFailed:")
 		n := min(len(failures), howManyFailures)
@@ -112,7 +113,7 @@ func rebaseSteps(now int, note string) string { return gfm.Steps(now, note, "Reb
 
 // checksGreen is what the checks comment is edited to when the failure is gone (D127).
 func checksGreen(pr dbq.PullRequest, sha string) string {
-	return gfm.Title("✅", "Checks pass") + fmt.Sprintf("Checks pass on `%s` at `%s`.", pr.HeadBranch, cut(sha, 8))
+	return gfm.Title("✅", "Checks pass") + fmt.Sprintf("Checks pass on `%s` at `%s`.", pr.HeadBranch, xtext.Short(sha, 8))
 }
 
 // conflictNotice is what a pull request's conflicts comment says when its rebase starts (D133):
@@ -202,9 +203,9 @@ func pushNews(pr dbq.PullRequest, p outbox.PullPush, news outbox.PushNews) strin
 // checksFailed says which checks failed on a commit, where nobody is fixing them right now.
 func checksFailed(pr dbq.PullRequest, sha string, names []string) string {
 	if len(names) == 0 {
-		return gfm.Title("❌", "Checks failed") + fmt.Sprintf("Checks failed on `%s` at `%s`.", pr.HeadBranch, cut(sha, 8))
+		return gfm.Title("❌", "Checks failed") + fmt.Sprintf("Checks failed on `%s` at `%s`.", pr.HeadBranch, xtext.Short(sha, 8))
 	}
-	return gfm.Title("❌", "Checks failed") + fmt.Sprintf("Checks failed on `%s` at `%s`: %s.", pr.HeadBranch, cut(sha, 8), codeList(names))
+	return gfm.Title("❌", "Checks failed") + fmt.Sprintf("Checks failed on `%s` at `%s`: %s.", pr.HeadBranch, xtext.Short(sha, 8), codeList(names))
 }
 
 // acked names the engineer who acked a push, as part of the sentence that says it was pushed.
@@ -219,14 +220,14 @@ func acked(p outbox.PullPush) string {
 // fixPushed is what the checks comment says once a fix was pushed.
 func fixPushed(pr dbq.PullRequest, p outbox.PullPush) string {
 	return gfm.Title("🚀", "Zunft pushed a fix") +
-		fmt.Sprintf("Zunft pushed a fix for the failing checks %s to `%s` as `%s`%s. CI runs on it now.", codeList(p.Checks), pr.HeadBranch, cut(p.Head, 8), acked(p)) +
+		fmt.Sprintf("Zunft pushed a fix for the failing checks %s to `%s` as `%s`%s. CI runs on it now.", codeList(p.Checks), pr.HeadBranch, xtext.Short(p.Head, 8), acked(p)) +
 		quoted(p.Summary) + fixSteps(2, "")
 }
 
 // rebasePushed is what the conflicts comment says once the rebased branch was pushed.
 func rebasePushed(pr dbq.PullRequest, p outbox.PullPush) string {
 	return gfm.Title("🚀", "Zunft rebased this branch") +
-		fmt.Sprintf("Zunft rebased `%s` onto the current `%s` and pushed it as `%s`%s. Its commits replace the ones that were here.", pr.HeadBranch, pr.BaseBranch, cut(p.Head, 8), acked(p)) +
+		fmt.Sprintf("Zunft rebased `%s` onto the current `%s` and pushed it as `%s`%s. Its commits replace the ones that were here.", pr.HeadBranch, pr.BaseBranch, xtext.Short(p.Head, 8), acked(p)) +
 		quoted(p.Summary) + rebaseSteps(2, "")
 }
 
@@ -290,9 +291,9 @@ func (s *Service) ownPushes(ctx context.Context, pr dbq.PullRequest, kind notice
 		nth := fmt.Sprintf("(push %d of at most %d)", i+1, outbox.MaxAutoPushes)
 		switch {
 		case kind == noticeChecks && !p.Rebase:
-			fmt.Fprintf(&b, "\n- `%s`: a fix for the failing checks %s %s", cut(p.Head, 8), codeList(p.Checks), nth)
+			fmt.Fprintf(&b, "\n- `%s`: a fix for the failing checks %s %s", xtext.Short(p.Head, 8), codeList(p.Checks), nth)
 		case kind == noticeConflicts && p.Rebase:
-			fmt.Fprintf(&b, "\n- `%s`: the branch rebased onto `%s` %s", cut(p.Head, 8), pr.BaseBranch, nth)
+			fmt.Fprintf(&b, "\n- `%s`: the branch rebased onto `%s` %s", xtext.Short(p.Head, 8), pr.BaseBranch, nth)
 		}
 	}
 	if b.Len() == 0 {
@@ -324,14 +325,7 @@ func quoted(summary string) string {
 		return ""
 	}
 	if len(summary) > 1500 {
-		summary = strings.ToValidUTF8(summary[:1500], "") + "…"
+		summary = xtext.ClipBytes(summary, 1500)
 	}
 	return gfm.Fold("What the Engineer changed", gfm.Quote(summary))
-}
-
-func cut(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return s[:n]
 }

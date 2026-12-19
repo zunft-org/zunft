@@ -13,7 +13,8 @@ import (
 	"zunft/internal/worker"
 )
 
-// The heartbeat runs as a periodic River job on start, so a fresh worker shows up as alive.
+// The worker reports itself on start: each process runs its own heartbeat goroutine, so a fresh
+// worker shows up as alive.
 func TestHeartbeatJob(t *testing.T) {
 	pool := testdb.New(t)
 	c := core.New(pool, slog.Default())

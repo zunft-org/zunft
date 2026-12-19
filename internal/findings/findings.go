@@ -182,8 +182,9 @@ func (s *Store) OpenInRepo(ctx context.Context, repoID uuid.UUID) ([]Finding, er
 	return out, s.withJudgements(ctx, out)
 }
 
-// List returns findings, the most severe and most recent first; status "" lists all.
-func (s *Store) List(ctx context.Context, status string, limit int) ([]Finding, error) {
+// List returns findings, the most severe and most recent first; status "" lists all statuses
+// and repo "" every repository.
+func (s *Store) List(ctx context.Context, status, repo string, limit int) ([]Finding, error) {
 	var st *string
 	if status != "" {
 		st = &status
@@ -191,6 +192,17 @@ func (s *Store) List(ctx context.Context, status string, limit int) ([]Finding, 
 	rows, err := s.q.ListFindings(ctx, dbq.ListFindingsParams{Status: st, MaxRows: int32(min(max(limit, 1), 500))})
 	if err != nil {
 		return nil, err
+	}
+	// The repository's own page asks for one repository's findings (D77); the filter is by the
+	// name the rows carry, after the query, so the SQL stays one shape.
+	if repo != "" {
+		kept := rows[:0]
+		for _, r := range rows {
+			if r.RepoName == repo {
+				kept = append(kept, r)
+			}
+		}
+		rows = kept
 	}
 	out := make([]Finding, len(rows))
 	for i, r := range rows {

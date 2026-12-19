@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"testing"
 )
@@ -44,5 +45,26 @@ func TestBox(t *testing.T) {
 	}
 	if _, err := New("c2hvcnQ="); err == nil {
 		t.Error("a short key must be refused")
+	}
+}
+
+func TestDerive(t *testing.T) {
+	key := []byte("test-secret-key-0123456789abcdef")
+	if a, b := Derive(key, "zunft code reads"), Derive(key, "zunft code reads"); !bytes.Equal(a, b) {
+		t.Error("the same key and purpose must give the same token")
+	}
+	if bytes.Equal(Derive(key, "zunft code reads"), Derive(key, "zunft worker model calls")) {
+		t.Error("a different purpose must give a different token")
+	}
+	if bytes.Equal(Derive(key, "x"), Derive([]byte("y"), "x")) {
+		t.Error("a different key must give a different token")
+	}
+	// The tokens the two hand-rolled derivations made: a reader learns nothing without the
+	// key, but a change to Derive must not silently invalidate what is out.
+	if got := hex.EncodeToString(Derive(key, "zunft worker model calls")); got != "0d2e5816ed1d2f4ac7e146746ceca520f62a58bf4c654d2be457e35a8836b739" {
+		t.Errorf("worker token = %s", got)
+	}
+	if got := hex.EncodeToString(Derive(key, "zunft code reads")); got != "79f5f6900af2b796474e2e259fb5f30fe9f36b2f74c89f8aaf8c8b20e56c4988" {
+		t.Errorf("code-read token = %s", got)
 	}
 }

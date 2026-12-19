@@ -61,6 +61,14 @@ func (s *Service) RecordSync(ctx context.Context, id uuid.UUID, head string, syn
 	return s.q.RecordRepoSync(ctx, dbq.RecordRepoSyncParams{ID: id, HeadSha: head, Error: msg})
 }
 
+// SetDefaultBranch names a repository's default branch when its source never reported one: the
+// repo cache reads the remote's HEAD for it. Until the name is on the row, nothing may start
+// from the repository's default branch.
+func (s *Service) SetDefaultBranch(ctx context.Context, id uuid.UUID, branch string) error {
+	_, err := s.q.UpdateRepo(ctx, dbq.UpdateRepoParams{ID: id, DefaultBranch: branch})
+	return err
+}
+
 var repoName = regexp.MustCompile(`^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)?$`)
 
 type RepoInput struct {

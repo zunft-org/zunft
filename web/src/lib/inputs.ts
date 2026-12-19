@@ -1,6 +1,7 @@
 import type { QueryClient } from '@tanstack/svelte-query';
 import { toast } from 'svelte-sonner';
 import { api, unwrap } from '#lib/api/client.js';
+import { invalidate } from '#lib/invalidate.js';
 
 // A person's input on a task (D136): it sends the task back to the Engineer wherever it stands.
 // A run that is working on the task is stopped, a push that waits for an ack is taken back, and
@@ -17,7 +18,7 @@ export async function giveInput(qc: QueryClient, taskId: string, text: string): 
 				? 'Answered. The Engineer continues the task in a new run.'
 				: 'Sent back. The Engineer goes on with your input in a new run.'
 		);
-		for (const key of [
+		invalidate(qc, [
 			'case',
 			'cases',
 			'runs',
@@ -27,9 +28,7 @@ export async function giveInput(qc: QueryClient, taskId: string, text: string): 
 			'work-item',
 			'work-items',
 			'change-set'
-		]) {
-			void qc.invalidateQueries({ queryKey: [key] });
-		}
+		]);
 		return true;
 	} catch (err) {
 		toast.error(err instanceof Error ? err.message : String(err));

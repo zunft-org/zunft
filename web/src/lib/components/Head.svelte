@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { cn } from '#lib/utils.js';
+	import { stateTone } from '#lib/present.js';
 
 	// The head of a page or a pane about one thing (a case, a run): a line above the title, the
 	// title, then where it stands, in the colour of its state, with what there is to know about it
@@ -23,12 +24,6 @@
 		actions?: Snippet;
 	} = $props();
 
-	const tone: Record<string, string> = {
-		you: 'text-warning',
-		active: 'text-primary',
-		failed: 'text-destructive',
-		done: 'text-success'
-	};
 	const dot: Record<string, string> = {
 		you: 'bg-attention shadow-[0_0_0_3px_var(--attention-soft)]',
 		active: 'bg-primary live-dot',
@@ -61,7 +56,7 @@
 				<span
 					class={cn(
 						'flex items-center gap-2 font-semibold',
-						tone[state] ?? 'text-muted-foreground'
+						stateTone[state] ?? 'text-muted-foreground'
 					)}
 				>
 					<span

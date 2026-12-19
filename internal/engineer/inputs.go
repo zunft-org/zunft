@@ -16,6 +16,7 @@ import (
 	"zunft/internal/enum"
 	"zunft/internal/qa"
 	"zunft/internal/runs"
+	"zunft/internal/xtext"
 )
 
 // A person's input on a task (D136). Their words send the task back to the Engineer, wherever it
@@ -301,8 +302,13 @@ type origin struct {
 	conflict *dbq.PullRequestConflict
 }
 
+// maxChainWalk is how far one change's chain is looked back for the change it goes on from (the
+// branch's earlier commits, each a change of the same task): a task's changes never stack 50
+// deep, and the walk stops there rather than around a cycle.
+const maxChainWalk = 50
+
 func (s *Service) origin(ctx context.Context, runID uuid.UUID) (origin, error) {
-	for seen := 0; seen < 50; seen++ {
+	for seen := 0; seen < maxChainWalk; seen++ {
 		if c, err := s.q.CheckForRun(ctx, &runID); err == nil {
 			return origin{head: c.HeadSha, reason: enum.RunChecks, check: &c}, nil
 		} else if !errors.Is(err, pgx.ErrNoRows) {
@@ -353,7 +359,7 @@ func (s *Service) Rebased(ctx context.Context, runID uuid.UUID) (*dbq.PullReques
 // back to the change that made the branch from the task's base. A change put on top of someone
 // else's commit (D136, D137) breaks that, and so does a head nobody at Zunft pushed.
 func (s *Service) OnlyZunftPushed(ctx context.Context, workItemID uuid.UUID, head string) (bool, error) {
-	for seen := 0; seen < 50; seen++ {
+	for seen := 0; seen < maxChainWalk; seen++ {
 		cs, err := s.q.PushedChangeAt(ctx, dbq.PushedChangeAtParams{WorkItemID: workItemID, HeadSha: head})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return false, nil
@@ -411,7 +417,7 @@ func (s *Service) inputText(ctx context.Context, run runs.Run, wi dbq.WorkItem, 
 		} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return "", err
 		}
-		fmt.Fprintf(&b, "Your earlier change for this ticket %s. The branch is checked out at its head, %s: commit on top of it, and change only what is asked for here.", where, short(mine.HeadSha))
+		fmt.Fprintf(&b, "Your earlier change for this ticket %s. The branch is checked out at its head, %s: commit on top of it, and change only what is asked for here.", where, xtext.Short(mine.HeadSha, 8))
 	case run.ContinuesRunID != nil:
 		cs, err := s.q.ChangeSetForRun(ctx, *run.ContinuesRunID)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {

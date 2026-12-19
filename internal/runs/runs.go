@@ -26,7 +26,6 @@ import (
 	"zunft/internal/core"
 	"zunft/internal/db/dbq"
 	"zunft/internal/enum"
-	"zunft/internal/jira"
 )
 
 // TokenPrefix marks run tokens, so they're never mistaken for personal tokens.
@@ -70,8 +69,9 @@ type Service struct {
 	log   *slog.Logger
 	// work is what each kind's package does for its runs (Handle).
 	work map[Kind]Work
-	// jira: the Jira issues a task mentions go into its briefing (step 9d); nil: no Jira.
-	jira *jira.Service
+	// issues: the issues the task's title, description and branch mention, for its briefing
+	// (step 9d); the wiring provides it over the issue tracker (Jira). nil: no issues.
+	issues func(ctx context.Context, title, description, head string) (vars map[string]string, err error)
 	// reads: the repositories a run may read besides its own (D91); nil: none.
 	reads func(ctx context.Context, repo uuid.UUID, role string) ([]ReadRepo, error)
 	// summaries: what the Indexer wrote about repositories, for briefings; nil: nothing.
@@ -83,8 +83,13 @@ type Service struct {
 	caseChangeRefs func(ctx context.Context, run Run) (map[uuid.UUID]string, error)
 }
 
-// WithJira lets briefings carry the Jira issues a task mentions.
-func (s *Service) WithJira(j *jira.Service) { s.jira = j }
+// WithIssues lets briefings carry the issues the task names: whether any issue tracker is
+// connected, and the text of the issues the title, description and branch mention, as the
+// briefing's Jira and Issues variables. The wiring implements it over Jira (step 9d), like the
+// other hooks: this package knows none of the trackers (D107).
+func (s *Service) WithIssues(f func(ctx context.Context, title, description, head string) (vars map[string]string, err error)) {
+	s.issues = f
+}
 
 // Summaries is what the Indexer wrote about repositories, as briefings use it. The Indexer's
 // package builds on this one, so it comes in from outside.
@@ -255,15 +260,16 @@ func (s *Service) Start(ctx context.Context, id uuid.UUID) (Run, string, error) 
 // A run that ended already (cancelled, timed out) keeps its outcome.
 func (s *Service) Finish(ctx context.Context, id uuid.UUID, status enum.RunStatus, reason string) (Run, error) {
 	var out Run
+	ended := false
 	err := dbq.InTx(ctx, s.pool, func(tx pgx.Tx, q *dbq.Queries) error {
-		r, err := q.FinishRun(ctx, dbq.FinishRunParams{ID: id, Status: status, Error: reason})
+		r, was, err := s.endRun(ctx, tx, q, core.SystemActor(), id, status, reason, "run.finish", map[string]any{"status": string(status)})
 		if err != nil {
 			return err
 		}
-		out = RunFrom(r)
-		return s.queue.EnqueueRunEnded(ctx, tx, id)
+		out, ended = r, was
+		return nil
 	})
-	if errors.Is(err, pgx.ErrNoRows) {
+	if err == nil && !ended {
 		return s.Run(ctx, id)
 	}
 	if err == nil {
@@ -276,18 +282,15 @@ func (s *Service) Cancel(ctx context.Context, by core.User, id uuid.UUID) (Run, 
 	var out Run
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
-		r, err := q.CancelRun(ctx, dbq.CancelRunParams{ID: id, Error: "Cancelled by " + by.DisplayName + "."})
-		if errors.Is(err, pgx.ErrNoRows) {
-			return core.Invalid("The run has ended already.")
-		}
+		r, ended, err := s.endRun(ctx, tx, q, core.UserActor(by), id, enum.RunCancelled, "Cancelled by "+by.DisplayName+".", "run.cancel", nil)
 		if err != nil {
 			return err
 		}
-		out = RunFrom(r)
-		if err := core.WriteAudit(ctx, q, core.UserActor(by), "run.cancel", id.String(), nil); err != nil {
-			return err
+		if !ended {
+			return core.Invalid("The run has ended already.")
 		}
-		return s.queue.EnqueueRunEnded(ctx, tx, id)
+		out = r
+		return nil
 	})
 	return out, err
 }
@@ -295,16 +298,39 @@ func (s *Service) Cancel(ctx context.Context, by core.User, id uuid.UUID) (Run, 
 // Stop cancels a run that is queued or running because what it was started for is gone, in the
 // caller's transaction: why is shown as the run's error. false: the run had ended already.
 func (s *Service) Stop(ctx context.Context, tx pgx.Tx, actor core.Actor, id uuid.UUID, why string) (bool, error) {
-	q := s.q.WithTx(tx)
-	if _, err := q.CancelRun(ctx, dbq.CancelRunParams{ID: id, Error: why}); errors.Is(err, pgx.ErrNoRows) {
-		return false, nil
-	} else if err != nil {
-		return false, err
+	_, ended, err := s.endRun(ctx, tx, s.q.WithTx(tx), actor, id, enum.RunCancelled, why, "run.cancel", map[string]any{"why": why})
+	return ended, err
+}
+
+// endRun ends an active run in the caller's transaction: the state it ends in (a cancel or a
+// finish), the audit entry, and the follow-up job that what follows a run's end is queued in
+// the same transaction (D105), so it happens for every run, whoever ends it. ended is false
+// when the run had ended already: the callers say so each in their way (Finish keeps the
+// outcome, Cancel and Stop refuse or report it).
+func (s *Service) endRun(ctx context.Context, tx pgx.Tx, q *dbq.Queries, actor core.Actor, id uuid.UUID, status enum.RunStatus, reason, action string, details map[string]any) (Run, bool, error) {
+	var r dbq.Run
+	var err error
+	if status == enum.RunCancelled {
+		r, err = q.CancelRun(ctx, dbq.CancelRunParams{ID: id, Error: reason})
+	} else {
+		r, err = q.FinishRun(ctx, dbq.FinishRunParams{ID: id, Status: status, Error: reason})
 	}
-	if err := core.WriteAudit(ctx, q, actor, "run.cancel", id.String(), map[string]any{"why": why}); err != nil {
-		return false, err
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Run{}, false, nil
 	}
-	return true, s.queue.EnqueueRunEnded(ctx, tx, id)
+	if err != nil {
+		return Run{}, false, err
+	}
+	return RunFrom(r), true, s.endRunDone(ctx, tx, q, actor, id, action, details)
+}
+
+// endRunDone writes what ends a run in the caller's transaction: the audit entry, and the
+// follow-up job (D105). endRun uses it; ExpireOverdue runs it for each run its query ended.
+func (s *Service) endRunDone(ctx context.Context, tx pgx.Tx, q *dbq.Queries, actor core.Actor, id uuid.UUID, action string, details map[string]any) error {
+	if err := core.WriteAudit(ctx, q, actor, action, id.String(), details); err != nil {
+		return err
+	}
+	return s.queue.EnqueueRunEnded(ctx, tx, id)
 }
 
 // errNoKind: the run isn't attached to anything Zunft knows how to work on.
@@ -333,7 +359,8 @@ func (s *Service) change(ctx context.Context, w Work, run Run, repo Repo) (base,
 	return w.Change(ctx, run, repo)
 }
 
-// ExpireOverdue ends runs that outlived their deadline, e.g. because their worker died.
+// ExpireOverdue ends runs that outlived their deadline, e.g. because their worker died, and
+// queues what follows each (audit and run_ended in the same transaction).
 func (s *Service) ExpireOverdue(ctx context.Context) (int, error) {
 	n := 0
 	err := dbq.InTx(ctx, s.pool, func(tx pgx.Tx, q *dbq.Queries) error {
@@ -342,7 +369,7 @@ func (s *Service) ExpireOverdue(ctx context.Context) (int, error) {
 			return err
 		}
 		for _, id := range ids {
-			if err := s.queue.EnqueueRunEnded(ctx, tx, id); err != nil {
+			if err := s.endRunDone(ctx, tx, q, core.SystemActor(), id, "run.expire", nil); err != nil {
 				return err
 			}
 		}

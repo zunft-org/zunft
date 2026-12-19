@@ -7,6 +7,7 @@
 	import { parts, restWords, tally } from '#lib/reviews.js';
 	import { formatDateTime } from '#lib/format.js';
 	import { cn } from '#lib/utils.js';
+	import { verdictPhrase } from '#lib/present.js';
 
 	// QA's review, read the way a person decides on it: the verdict and how many comments there
 	// are of each kind, the summary, then the comments as lines, gravest first. Blockers and
@@ -21,15 +22,9 @@
 	const folds = $derived(split.rest.length > 0 || split.testsFold);
 	let all = $state(false);
 
-	const verdictText: Record<string, string> = {
-		approve: 'approve',
-		comment: 'comment',
-		request_changes: 'request changes'
-	};
-
 	function markdown(): string {
 		const lines = [
-			`**Review: ${verdictText[review.verdict] ?? review.verdict}**`,
+			`**Review: ${verdictPhrase[review.verdict] ?? review.verdict}**`,
 			'',
 			review.summary
 		];

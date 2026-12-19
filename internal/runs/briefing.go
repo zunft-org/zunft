@@ -5,7 +5,6 @@ import (
 	"context"
 	"embed"
 	"fmt"
-	"strings"
 	"text/template"
 	"time"
 
@@ -85,10 +84,10 @@ type DependencyBrief struct {
 	Prompt  string
 }
 
-// toolPrefix is how the harness names an MCP server's tools: OpenCode calls them <server>_<tool>,
+// ToolPrefix is how the harness names an MCP server's tools: OpenCode calls them <server>_<tool>,
 // so the runner registering Zunft's MCP as "zunft" makes search_memory zunft_search_memory in a
 // run. Prompts and reminders use these names, so the agent doesn't have to guess them.
-const toolPrefix = "zunft_"
+const ToolPrefix = "zunft_"
 
 // Briefing is what a run's runner needs to start the harness. What every run gets is put
 // together here; what its kind of work adds (the title, the prompt's variables, the branch to
@@ -106,21 +105,25 @@ func (s *Service) Briefing(ctx context.Context, run Run) (Briefing, error) {
 	b := Briefing{
 		RunID: run.ID, Role: run.Role, Repo: repo.Name, Harness: run.Harness, Model: s.cfg.Model,
 		ContextWindow: s.cfg.ContextWindow, ReasoningEffort: s.cfg.ReasoningEffort, Deadline: run.Deadline,
-		ReadOnly: !k.writes, Reminder: fmt.Sprintf(k.reminder, toolPrefix), SubmitTool: k.submit,
+		ReadOnly: !k.writes, Reminder: fmt.Sprintf(k.reminder, ToolPrefix), SubmitTool: k.submit,
 	}
 	if b.Base, b.Head, err = s.change(ctx, w, run, repo); err != nil {
 		return b, err
 	}
-	d := &Draft{Briefing: &b, Prompt: k.prompt, Vars: map[string]string{"Repo": repo.Name, "Tools": toolPrefix}}
+	d := &Draft{Briefing: &b, Prompt: k.prompt, Vars: map[string]string{"Repo": repo.Name, "Tools": ToolPrefix}}
 	if s.summaries != nil {
 		d.Vars["Summary"] = s.summaries.BriefingText(ctx, repo.ID)
 	}
 	if err := w.Brief(ctx, run, repo, d); err != nil {
 		return b, err
 	}
-	if s.jira != nil && k.issues {
-		if err := s.briefIssues(ctx, d.Vars); err != nil {
+	if s.issues != nil && k.issues {
+		vars, err := s.issues(ctx, d.Vars["Title"], d.Vars["Description"], d.Vars["Head"])
+		if err != nil {
 			return b, err
+		}
+		for name, value := range vars {
+			d.Vars[name] = value
 		}
 	}
 	// Addresses in the ticket or the change's description may be fetched as they are.
@@ -159,28 +162,5 @@ func (s *Service) Briefing(ctx context.Context, run Run) (Briefing, error) {
 	return b, err
 }
 
-// The most of one issue a run's briefing carries, in characters.
-const briefingIssueSize = 4000
-
-// briefIssues adds the Jira issues the task's title, description and branch mention, and whether
-// any project is connected, for the hint to search_jira.
-func (s *Service) briefIssues(ctx context.Context, vars map[string]string) error {
-	connected, err := s.jira.Connected(ctx)
-	if err != nil || !connected {
-		return err
-	}
-	vars["Jira"] = "yes"
-	issues, more, err := s.jira.Mentioned(ctx, vars["Title"], vars["Description"], vars["Head"])
-	if err != nil {
-		return err
-	}
-	var parts []string
-	for _, is := range issues {
-		parts = append(parts, strings.TrimSpace(is.Text(briefingIssueSize)))
-	}
-	if len(more) > 0 {
-		parts = append(parts, "Also mentioned: "+strings.Join(more, ", ")+". Read them with "+toolPrefix+"get_jira_issue.")
-	}
-	vars["Issues"] = strings.Join(parts, "\n\n")
-	return nil
-}
+// BriefingIssueSize is the most of one issue a run's briefing carries, in characters.
+const BriefingIssueSize = 4000

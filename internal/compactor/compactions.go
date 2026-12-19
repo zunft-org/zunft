@@ -15,7 +15,9 @@ import (
 
 	"zunft/internal/core"
 	"zunft/internal/db/dbq"
+	"zunft/internal/findings"
 	"zunft/internal/runs"
+	"zunft/internal/xtext"
 )
 
 // The Compactor (D90): runs that check a repository's open findings against the repositories
@@ -28,6 +30,8 @@ type Service struct {
 	q    *dbq.Queries
 	runs *runs.Service
 	cfg  Config
+	// findings reads the judgements briefCompaction shows: whether an engineer kept a finding (D94).
+	findings *findings.Store
 }
 
 // Config is the Compactor's settings (D90).
@@ -42,9 +46,18 @@ type Config struct {
 
 // New makes the service and registers the Compactor's kind of run.
 func New(pool *pgxpool.Pool, rs *runs.Service, cfg Config) *Service {
-	s := &Service{pool: pool, q: dbq.New(pool), runs: rs, cfg: cfg}
+	s := &Service{pool: pool, q: dbq.New(pool), runs: rs, cfg: cfg, findings: findings.New(pool)}
 	rs.Handle(runs.KindCompaction, runs.Work{Change: s.compactionChange, Brief: s.briefCompaction, Tokens: cfg.TokenBudget, Time: cfg.Timeout})
 	return s
+}
+
+// parallel is the most Compactor runs at work at once.
+func (s *Service) parallel() int { return max(s.cfg.Parallel, 1) }
+
+// RunningCompactions is how many checks are at work, queued or running.
+func (s *Service) RunningCompactions(ctx context.Context) (int, error) {
+	n, err := s.q.RunningCompactions(ctx)
+	return int(n), err
 }
 
 // Compaction is one check of a repository's findings.
@@ -117,7 +130,7 @@ func (s *Service) StartCompaction(ctx context.Context, in CompactionStart) (bool
 			return err
 		}
 		running, err := q.RunningCompactions(ctx)
-		if err != nil || int(running) >= max(s.cfg.Parallel, 1) {
+		if err != nil || int(running) >= s.parallel() {
 			return err
 		}
 		r, err := q.GetRepo(ctx, in.Repo)
@@ -129,7 +142,13 @@ func (s *Service) StartCompaction(ctx context.Context, in CompactionStart) (bool
 				return err
 			}
 		}
-		run, err := s.runs.Queue(ctx, tx, q, runs.NewRun{Kind: runs.KindCompaction, Repo: r.ID})
+		names := make([]string, 0, len(in.Reads))
+		for _, rr := range in.Reads {
+			names = append(names, rr.Name)
+		}
+		run, err := s.runs.QueueTracked(ctx, tx, q, compactorActor, runs.NewRun{Kind: runs.KindCompaction, Repo: r.ID}, map[string]any{
+			"role": runs.RoleCompactor, "repo": r.Name, "commit": r.HeadSha, "findings": len(in.Findings), "mayRead": names,
+		})
 		if err != nil {
 			return err
 		}
@@ -145,17 +164,10 @@ func (s *Service) StartCompaction(ctx context.Context, in CompactionStart) (bool
 		if err != nil {
 			return err
 		}
-		names := make([]string, 0, len(in.Reads))
 		for _, rr := range in.Reads {
 			if err := q.InsertRunRepo(ctx, dbq.InsertRunRepoParams{RunID: run.ID, RepoID: rr.ID, Relation: rr.Relation}); err != nil {
 				return err
 			}
-			names = append(names, rr.Name)
-		}
-		if err := core.WriteAudit(ctx, q, compactorActor, "run.start", run.ID.String(), map[string]any{
-			"role": runs.RoleCompactor, "repo": r.Name, "commit": r.HeadSha, "findings": len(in.Findings), "mayRead": names,
-		}); err != nil {
-			return err
 		}
 		started = true
 		return nil
@@ -276,9 +288,9 @@ func (s *Service) JudgeFinding(ctx context.Context, run runs.Run, j Judged, ref 
 		problems = append(problems, "reason: 10 to 800 characters, what you saw")
 	}
 	switch j.Verdict {
-	case "holds", "unsure":
+	case findings.VerdictHolds, findings.VerdictUnsure:
 		j.Repo, j.Path, j.Line = "", "", 0
-	case "elsewhere":
+	case findings.VerdictElsewhere:
 		reads, err := s.runs.RunReads(ctx, run.ID)
 		if err != nil {
 			return Judged{}, err
@@ -339,53 +351,46 @@ func (s *Service) compactionChange(ctx context.Context, run runs.Run, _ runs.Rep
 // repositories with how to fetch each.
 func (s *Service) briefCompaction(ctx context.Context, run runs.Run, repo runs.Repo, b *runs.Draft) error {
 	b.Title = "Findings of " + repo.Name + " against related repositories"
-	b.Vars["Commit"], b.Vars["DefaultBranch"] = b.Base, repo.DefaultBranch
 	c, err := s.CompactionOfRun(ctx, run.ID)
 	if err != nil {
 		return err
 	}
+	neighbours, err := s.runs.ReadsText(ctx, run.ID)
+	if err != nil {
+		return err
+	}
+	xtext.SetCommonBriefVars(b, b.Base, repo.DefaultBranch, neighbours)
 	rows, err := s.q.FindingsByID(ctx, c.Findings)
 	if err != nil {
 		return err
 	}
 	// The places engineers rejected: they said the finding holds (D94).
-	keptRows, err := s.q.KeptJudgements(ctx, c.Findings)
+	kept, err := s.findings.Kept(ctx, c.Findings)
 	if err != nil {
 		return err
 	}
 	rejected := map[uuid.UUID][]string{}
-	for _, k := range keptRows {
-		var ev struct {
-			Repo string `json:"repo"`
-			Path string `json:"path"`
-			Line int    `json:"line"`
-		}
-		if json.Unmarshal(k.Evidence, &ev) == nil && ev.Path != "" {
-			rejected[k.FindingID] = append(rejected[k.FindingID], fmt.Sprintf("%s %s:%d", ev.Repo, ev.Path, ev.Line))
+	for id, evs := range kept {
+		for _, ev := range evs {
+			if ev.Path != "" {
+				rejected[id] = append(rejected[id], fmt.Sprintf("%s %s:%d", ev.Repo, ev.Path, ev.Line))
+			}
 		}
 	}
 	var list strings.Builder
 	for _, f := range rows {
-		var ev []struct {
-			Path string `json:"path"`
-			Line int    `json:"line"`
-		}
+		var ev []findings.Evidence
 		_ = json.Unmarshal(f.Evidence, &ev)
 		where := ""
 		if len(ev) > 0 && ev[0].Path != "" {
 			where = fmt.Sprintf(" (%s:%d)", ev[0].Path, ev[0].Line)
 		}
-		why := strings.Join(strings.Fields(f.Explanation), " ")
-		if r := []rune(why); len(r) > 400 {
-			why = string(r[:400]) + "…"
-		}
-		fmt.Fprintf(&list, "- %s [%s, %s] %s%s\n  %s\n", f.ID.String()[:8], f.Severity, strings.TrimPrefix(f.Detector, "auditor:"), f.Title, where, why)
+		why := xtext.Clip(strings.Join(strings.Fields(f.Explanation), " "), 400)
+		fmt.Fprintf(&list, "- %s [%s, %s] %s%s\n  %s\n", f.ID.String()[:8], f.Severity, findings.Category(f.Detector), f.Title, where, why)
 		if r := rejected[f.ID]; len(r) > 0 {
 			fmt.Fprintf(&list, "  An engineer said it still holds, against %s: judge `elsewhere` only with another place that handles it.\n", strings.Join(r, " and "))
 		}
 	}
 	b.Vars["Findings"] = strings.TrimRight(list.String(), "\n")
-
-	b.Vars["Neighbours"], err = s.runs.ReadsText(ctx, run.ID)
-	return err
+	return nil
 }

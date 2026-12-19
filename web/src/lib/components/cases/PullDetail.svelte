@@ -3,6 +3,7 @@
 	import { toast } from 'svelte-sonner';
 	import ExternalLink from '@lucide/svelte/icons/external-link';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { invalidate } from '#lib/invalidate.js';
 	import DecisionBar from '#lib/components/DecisionBar.svelte';
 	import HintButton from '#lib/components/HintButton.svelte';
 	import Ago from '#lib/components/Ago.svelte';
@@ -31,9 +32,7 @@
 		busy = true;
 		try {
 			await unwrap(api.POST('/api/work-items/{id}/merged', { params: { path: { id: t.id } } }));
-			for (const key of ['case', 'cases', 'work-item', 'work-items']) {
-				void qc.invalidateQueries({ queryKey: [key] });
-			}
+			invalidate(qc, ['case', 'cases', 'work-item', 'work-items']);
 			toast.success(`Noted: it is on ${t.repo.defaultBranch}.`);
 		} catch (err) {
 			toast.error(err instanceof Error ? err.message : String(err));

@@ -773,6 +773,108 @@ func (q *Queries) GetDependencyRequestByFetchToken(ctx context.Context, fetchTok
 	return i, err
 }
 
+const getDependencyRequestView = `-- name: GetDependencyRequestView :one
+SELECT d.id, d.run_id, d.repo_id, d.command, d.paths, d.reason, d.replay, d.status, d.files, d.changes, d.base_sha, d.content_key, d.cache_key, d.automatic, d.decided_by, d.decided_at, d.decision_reason, d.fetch_token_hash, d.fetch_started_at, d.holder, d.holder_url, d.result_bytes, d.exit_code, d.output, d.error, d.created_at, d.updated_at, d.replaced_by, d.forgotten_at, r.role AS run_role, r.status AS run_status,
+  w.id AS run_work_item_id, rr.id AS run_review_request_id, de.id AS run_design_id,
+  c.id AS case_id, coalesce(c.status, '')::text AS case_status,
+  re.name AS repo_name
+FROM dependency_requests d JOIN runs r ON r.id = d.run_id JOIN repos re ON re.id = d.repo_id
+LEFT JOIN change_sets cs ON cs.id = r.change_set_id
+LEFT JOIN work_items w ON w.id = coalesce(r.work_item_id, cs.work_item_id)
+LEFT JOIN review_requests rr ON rr.id = r.review_request_id
+LEFT JOIN designs de ON de.id = r.design_id
+LEFT JOIN finding_checks fc ON fc.id = r.finding_check_id
+LEFT JOIN cases c ON c.id = coalesce(w.case_id, rr.case_id, de.case_id, fc.case_id)
+WHERE d.id = $1
+`
+
+type GetDependencyRequestViewRow struct {
+	ID                 uuid.UUID
+	RunID              uuid.UUID
+	RepoID             uuid.UUID
+	Command            string
+	Paths              []string
+	Reason             string
+	Replay             bool
+	Status             enum.DependencyStatus
+	Files              []byte
+	Changes            []byte
+	BaseSha            string
+	ContentKey         string
+	CacheKey           string
+	Automatic          bool
+	DecidedBy          *uuid.UUID
+	DecidedAt          *time.Time
+	DecisionReason     string
+	FetchTokenHash     []byte
+	FetchStartedAt     *time.Time
+	Holder             string
+	HolderUrl          string
+	ResultBytes        int64
+	ExitCode           *int32
+	Output             string
+	Error              string
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+	ReplacedBy         *uuid.UUID
+	ForgottenAt        *time.Time
+	RunRole            string
+	RunStatus          enum.RunStatus
+	RunWorkItemID      *uuid.UUID
+	RunReviewRequestID *uuid.UUID
+	RunDesignID        *uuid.UUID
+	CaseID             *uuid.UUID
+	CaseStatus         string
+	RepoName           string
+}
+
+// One request, shaped like the waiting list's, for a page that shows it alone without loading
+// the list (D125).
+func (q *Queries) GetDependencyRequestView(ctx context.Context, id uuid.UUID) (GetDependencyRequestViewRow, error) {
+	row := q.db.QueryRow(ctx, getDependencyRequestView, id)
+	var i GetDependencyRequestViewRow
+	err := row.Scan(
+		&i.ID,
+		&i.RunID,
+		&i.RepoID,
+		&i.Command,
+		&i.Paths,
+		&i.Reason,
+		&i.Replay,
+		&i.Status,
+		&i.Files,
+		&i.Changes,
+		&i.BaseSha,
+		&i.ContentKey,
+		&i.CacheKey,
+		&i.Automatic,
+		&i.DecidedBy,
+		&i.DecidedAt,
+		&i.DecisionReason,
+		&i.FetchTokenHash,
+		&i.FetchStartedAt,
+		&i.Holder,
+		&i.HolderUrl,
+		&i.ResultBytes,
+		&i.ExitCode,
+		&i.Output,
+		&i.Error,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ReplacedBy,
+		&i.ForgottenAt,
+		&i.RunRole,
+		&i.RunStatus,
+		&i.RunWorkItemID,
+		&i.RunReviewRequestID,
+		&i.RunDesignID,
+		&i.CaseID,
+		&i.CaseStatus,
+		&i.RepoName,
+	)
+	return i, err
+}
+
 const insertDependencyRequest = `-- name: InsertDependencyRequest :one
 INSERT INTO dependency_requests (run_id, repo_id, command, paths, reason, replay)
 VALUES ($1, $2, $3, $4, $5, $6)

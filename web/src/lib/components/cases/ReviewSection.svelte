@@ -4,21 +4,17 @@
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import LoaderCircle from '@lucide/svelte/icons/loader-circle';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { invalidate } from '#lib/invalidate.js';
 	import Ask from '#lib/components/Ask.svelte';
 	import Section from '#lib/components/Section.svelte';
 	import RunsList from '#lib/components/RunsList.svelte';
 	import StateIcon from '#lib/components/cases/StateIcon.svelte';
 	import ReviewView from '#lib/components/runs/ReviewView.svelte';
 	import ReviewSplit from '#lib/components/runs/ReviewSplit.svelte';
-	import {
-		api,
-		unwrap,
-		type CaseGate,
-		type CaseReview,
-		type ReviewRequest
-	} from '#lib/api/client.js';
+	import { api, unwrap, type CaseGate, type CaseReview } from '#lib/api/client.js';
 	import { reviewMode, runActive } from '#lib/queries.js';
 	import { cn } from '#lib/utils.js';
+	import { stateTone } from '#lib/present.js';
 
 	// One review of a person's change, on its case's page: a review has no page of its own. Its
 	// line says what is reviewed and where it stands; opened, it shows what was asked, QA's review
@@ -36,7 +32,7 @@
 	let busy = $state(false);
 
 	const run = $derived(r.latestRun ?? null);
-	const mode = $derived(reviewMode(r as unknown as ReviewRequest));
+	const mode = $derived(reviewMode(r));
 	const postWaits = $derived(gates.some((g) => g.reviewId === r.id && g.kind === 'post'));
 	// A review in parts shows its own once the final run has merged them.
 	const current = $derived(
@@ -50,7 +46,7 @@
 			await unwrap(
 				api.POST('/api/review-requests/{id}/review', { params: { path: { id: r.id } } })
 			);
-			for (const key of ['case', 'cases', 'runs']) void qc.invalidateQueries({ queryKey: [key] });
+			invalidate(qc, ['case', 'cases', 'runs']);
 			toast.success('QA reviews it again.');
 		} catch (err) {
 			toast.error(err instanceof Error ? err.message : String(err));
@@ -58,13 +54,6 @@
 			busy = false;
 		}
 	}
-
-	const tone: Record<string, string> = {
-		you: 'font-semibold text-warning',
-		failed: 'text-destructive',
-		active: 'text-primary',
-		done: 'text-success'
-	};
 </script>
 
 <details id="review-{r.id}" class="group/review scroll-mt-40 border-b border-border/60" bind:open>
@@ -78,7 +67,13 @@
 		<span class="max-w-72 truncate font-mono text-xs text-muted-foreground">
 			{r.repo.name} · {short(r.base)} → {short(r.head)}
 		</span>
-		<span class={cn('flex items-center gap-1.5 text-[13px] leading-5', tone[r.state])}>
+		<span
+			class={cn(
+				'flex items-center gap-1.5 text-[13px] leading-5',
+				stateTone[r.state],
+				r.state === 'you' && 'font-semibold'
+			)}
+		>
 			<StateIcon state={r.state} />{r.status}
 		</span>
 	</summary>

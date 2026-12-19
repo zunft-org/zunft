@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"zunft/internal/gitx"
+	"zunft/internal/xtext"
 )
 
 // Env is the runner's configuration, from environment variables the sandbox sets.
@@ -224,7 +225,7 @@ func (r *runner) run(ctx context.Context) error {
 			}
 			break
 		} else if problem != "" {
-			remind += "\n\nYour last answer was the tool's arguments as text. Zunft tried them, and the tool answered: " + tail(problem, 1000) + "\nCall the tool yourself, with that fixed."
+			remind += "\n\nYour last answer was the tool's arguments as text. Zunft tried them, and the tool answered: " + xtext.Tail(problem, 1000) + "\nCall the tool yourself, with that fixed."
 		}
 		if i > nudges {
 			return fmt.Errorf("the agent didn't submit its result, even after %d reminders", nudges)
@@ -264,7 +265,7 @@ func (r *runner) cloneNeighbours(ctx context.Context, dir string, reads []ReadRe
 		if err := r.checkoutSiblingChange(ctx, dest, rr); err != nil {
 			r.note(fmt.Sprintf("Couldn't check out %s at its change in this case: %v", name, err))
 		} else {
-			r.note(fmt.Sprintf("%s is checked out at its change in this case (%s).", name, short(rr.Ref)))
+			r.note(fmt.Sprintf("%s is checked out at its change in this case (%s).", name, xtext.Short(rr.Ref, 8)))
 		}
 	}
 }
@@ -311,13 +312,6 @@ func (r *runner) checkoutSiblingChange(ctx context.Context, dest string, rr Read
 		return err
 	}
 	return nil
-}
-
-func short(sha string) string {
-	if len(sha) > 8 {
-		return sha[:8]
-	}
-	return sha
 }
 
 // clone fetches the repository through the git proxy and checks out the change. The token
@@ -413,20 +407,13 @@ func (r *runner) rebase(ctx context.Context, repo string, b Briefing) error {
 			}
 		}
 		if !inProgress {
-			return fmt.Errorf("rebase onto %s: %w: %s", cut8(b.Rebase), err, tail(out, 2000))
+			return fmt.Errorf("rebase onto %s: %w: %s", xtext.Short(b.Rebase, 8), err, xtext.Tail(out, 2000))
 		}
-		r.note(fmt.Sprintf("Rebased %s onto %s; it stopped on a conflict, for you to resolve.", cut8(b.Rebase), cut8(base)))
+		r.note(fmt.Sprintf("Rebased %s onto %s; it stopped on a conflict, for you to resolve.", xtext.Short(b.Rebase, 8), xtext.Short(base, 8)))
 		return nil
 	}
-	r.note(fmt.Sprintf("Rebased %s onto %s cleanly.", cut8(b.Rebase), cut8(base)))
+	r.note(fmt.Sprintf("Rebased %s onto %s cleanly.", xtext.Short(b.Rebase, 8), xtext.Short(base, 8)))
 	return nil
-}
-
-func cut8(s string) string {
-	if len(s) > 8 {
-		return s[:8]
-	}
-	return s
 }
 
 // stripHarnessConfig removes a repository's own harness configuration, so a repository can't
@@ -529,10 +516,10 @@ func (r *runner) opencode(ctx context.Context, dir, repo, prompt string, cont bo
 	err := cmd.Run()
 	answer := strings.TrimSpace(stdout.String())
 	if answer != "" {
-		r.note("OpenCode's last answer: " + tail(answer, 4000))
+		r.note("OpenCode's last answer: " + xtext.Tail(answer, 4000))
 	}
 	if err != nil {
-		return answer, fmt.Errorf("opencode: %v: %s", err, tail(strings.TrimSpace(stderr.String()), 2000))
+		return answer, fmt.Errorf("opencode: %v: %s", err, xtext.Tail(strings.TrimSpace(stderr.String()), 2000))
 	}
 	return answer, nil
 }
@@ -626,13 +613,6 @@ func (r *runner) note(text string) {
 		return
 	}
 	res.Body.Close()
-}
-
-func tail(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return "…" + s[len(s)-n:]
 }
 
 // Isolated checks that the sandbox can't reach the internet: a connection to probe, a public

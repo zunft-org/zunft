@@ -48,7 +48,7 @@
 			class="flex shrink-0 items-center gap-2 text-xs leading-4 text-muted-foreground hover:text-foreground"
 		>
 			<span class="flex gap-[3px]" aria-hidden="true">
-				{#each { length: gate.limit }, i (i)}
+				{#each { length: Math.min(gate.limit, 16) }, i (i)}
 					<span class={cn('h-1 w-3.5 rounded-full', i < on.length ? 'bg-primary' : 'bg-input')}
 					></span>
 				{/each}

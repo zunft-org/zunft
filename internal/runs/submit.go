@@ -28,8 +28,15 @@ type Submitted struct {
 // store runs in one transaction, so a result is stored exactly when its run counts as submitted,
 // and the audit log gets the entry store names. ErrAlreadySubmitted: the run submitted before.
 func (s *Service) Submit(ctx context.Context, run Run, store func(tx pgx.Tx, q *dbq.Queries) (Submitted, error), kinds ...Kind) error {
+	if len(kinds) == 0 {
+		return core.Invalid("No kind of runs may submit a result here.")
+	}
 	if !slices.Contains(kinds, run.Kind()) {
-		return core.Forbidden("This run can't submit that: only " + RoleName(kinds[0].Role()) + " runs for it do.")
+		who := RoleName(run.Kind().Role())
+		if who == "" {
+			return core.Forbidden("This run can't submit that: its kind of run doesn't do it.")
+		}
+		return core.Forbidden("A " + who + " run can't submit that.")
 	}
 	return dbq.InTx(ctx, s.pool, func(tx pgx.Tx, q *dbq.Queries) error {
 		n, err := q.MarkRunSubmitted(ctx, run.ID)

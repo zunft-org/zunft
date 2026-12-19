@@ -8,6 +8,7 @@ import (
 	"zunft/internal/db/dbq"
 	"zunft/internal/enum"
 	"zunft/internal/runs"
+	"zunft/internal/xtext"
 )
 
 // CaseBrief is what a run of a case is told about the case it belongs to (D145): where the
@@ -72,9 +73,9 @@ func (s *Service) CaseBrief(ctx context.Context, run runs.Run) (string, error) {
 func changeStateWords(cs dbq.ChangeSet) (state, head string) {
 	switch cs.Status {
 	case enum.ChangeSetReady:
-		return "checked, ready to push", short(cs.HeadSha)
+		return "checked, ready to push", xtext.Short(cs.HeadSha, 8)
 	case enum.ChangeSetReviewing:
-		return "checked, under review by QA", short(cs.HeadSha)
+		return "checked, under review by QA", xtext.Short(cs.HeadSha, 8)
 	case enum.ChangeSetChecking:
 		return "its checks run now", ""
 	case enum.ChangeSetPending:

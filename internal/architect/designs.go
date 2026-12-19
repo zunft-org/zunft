@@ -20,6 +20,8 @@ import (
 	"zunft/internal/enum"
 	"zunft/internal/modeljson"
 	"zunft/internal/runs"
+	"zunft/internal/sandbox"
+	"zunft/internal/xtext"
 )
 
 // The Architect in plan mode (D103, D112): for a case, it proposes a design: up to three options
@@ -310,14 +312,15 @@ func (s *Service) startArchitect(ctx context.Context, tx pgx.Tx, q *dbq.Queries,
 	if !s.runs.RoleOn(runs.RoleArchitect) {
 		return runs.Run{}, s.runs.OffErr(runs.RoleArchitect)
 	}
-	r, err := s.runs.Queue(ctx, tx, q, runs.NewRun{Kind: runs.KindDesign, Repo: d.RepoID, By: by, Design: &d.ID})
+	r, err := s.runs.QueueTracked(ctx, tx, q, actor, runs.NewRun{Kind: runs.KindDesign, Repo: d.RepoID, By: by, Design: &d.ID},
+		map[string]any{"role": runs.RoleArchitect, "design": d.ID.String()})
 	if err != nil {
 		return runs.Run{}, err
 	}
 	if err := q.SetDesignStatus(ctx, dbq.SetDesignStatusParams{ID: d.ID, Status: enum.DesignDrafting}); err != nil {
 		return runs.Run{}, err
 	}
-	return r, core.WriteAudit(ctx, q, actor, "run.start", r.ID.String(), map[string]any{"role": runs.RoleArchitect, "design": d.ID.String()})
+	return r, nil
 }
 
 // Design returns a design with its versions.
@@ -716,16 +719,13 @@ func (s *Service) start(ctx context.Context, tx pgx.Tx, q *dbq.Queries, d dbq.De
 		if err != nil {
 			return err
 		}
-		wi, err := q.InsertWorkItem(ctx, dbq.InsertWorkItemParams{
+		wi, err := s.engineer.MakeTicket(ctx, tx, q, actor, dbq.InsertWorkItemParams{
 			RepoID: repo.ID, Title: t.Title, Description: ticketText(d, v, v.Recommended, i), Base: repo.DefaultBranch, CreatedBy: owner, CaseID: d.CaseID, FindingID: d.FindingID,
-		})
+		}, map[string]any{"repo": repo.Name, "design": d.ID.String()}, false)
 		if err != nil {
 			return err
 		}
 		made[i] = wi.ID
-		if err := core.WriteAudit(ctx, q, actor, "work_item.create", wi.ID.String(), map[string]any{"repo": repo.Name, "design": d.ID.String()}); err != nil {
-			return err
-		}
 		if t.DependsOn > 0 {
 			dep := made[t.DependsOn-1]
 			if err := q.SetWorkItemDependsOn(ctx, dbq.SetWorkItemDependsOnParams{ID: wi.ID, DependsOn: &dep}); err != nil {
@@ -755,16 +755,9 @@ func (s *Service) ticket(ctx context.Context, tx pgx.Tx, q *dbq.Queries, d dbq.D
 	if err != nil {
 		return err
 	}
-	wi, err := q.InsertWorkItem(ctx, dbq.InsertWorkItemParams{
+	_, err = s.engineer.MakeTicket(ctx, tx, q, actor, dbq.InsertWorkItemParams{
 		RepoID: repo.ID, Title: title, Description: text, Base: repo.DefaultBranch, CreatedBy: owner, CaseID: d.CaseID, FindingID: d.FindingID,
-	})
-	if err != nil {
-		return err
-	}
-	if err := core.WriteAudit(ctx, q, actor, "work_item.create", wi.ID.String(), map[string]any{"repo": repo.Name, "design": d.ID.String()}); err != nil {
-		return err
-	}
-	_, err = s.engineer.QueueEngineer(ctx, tx, q, owner, actor, wi)
+	}, map[string]any{"repo": repo.Name, "design": d.ID.String()}, true)
 	return err
 }
 
@@ -892,8 +885,12 @@ func (s *Service) briefDesign(ctx context.Context, run runs.Run, repo runs.Repo,
 		b.Vars["Previous"] = designText(v)
 		b.Vars["Feedback"] = v.Feedback
 	}
-	b.Vars["Neighbours"], err = s.runs.ReadsText(ctx, run.ID)
-	return err
+	neighbours, err := s.runs.ReadsText(ctx, run.ID)
+	if err != nil {
+		return err
+	}
+	xtext.SetCommonBriefVars(b, b.Base, repo.DefaultBranch, neighbours)
+	return nil
 }
 
 // designText is a version as the next run reads it.
@@ -1109,10 +1106,17 @@ func objList(v any) []map[string]any {
 // A path Zunft doesn't recognise is looked for as it is, and its quote then counts as not found.
 func placeIn(path string) (repo, rel string) {
 	p := strings.TrimSpace(path)
-	for _, own := range []string{"/home/agent/work/repo/", "home/agent/work/repo/", "./"} {
+	// A neighbour's path may come in with the leading slash left off ("home/agent/work/…"), as
+	// agents wrote it at times; the shared truth of the layout still holds.
+	for _, own := range []string{sandbox.RepoDir + "/", strings.TrimPrefix(sandbox.RepoDir, "/") + "/", "./"} {
 		p = strings.TrimPrefix(p, own)
 	}
-	for _, n := range []string{"/home/agent/work/neighbours/", "home/agent/work/neighbours/", "../neighbours/", "neighbours/"} {
+	for _, n := range []string{
+		sandbox.NeighboursDir + "/",
+		strings.TrimPrefix(sandbox.NeighboursDir, "/") + "/",
+		"../neighbours/",
+		"neighbours/",
+	} {
 		if rest, ok := strings.CutPrefix(p, n); ok {
 			if name, file, ok := strings.Cut(rest, "/"); ok {
 				return name, file

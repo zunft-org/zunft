@@ -202,6 +202,6 @@ The design's starting points; the built ones are settings ([configuration](../re
 
 - One Helm chart; Zunft in its namespace, agent runs in `zunft-runs` with a default-deny network policy ([Deploy](../guides/deploy.md)).
 - Only the worker reaches GitHub, which already hosts the code. Jira, the model gateway and, planned, Mimir, Loki and Alertmanager are internal.
-- **No component may reach a model provider.** Only the web tools (agent runs) and the worker's module check talk to public services, through the egress checks.
+- **No component may reach a model provider.** Only the web tools (agent runs) and dependencies-on-request fetch sandboxes talk to public services, the web tools through the egress checks.
 - One ingress for the UI, the API, MCP and the GitHub webhook path.
 - **Operations:** the team runs Zunft itself, with no on-call. Zunft is not on any critical path: if it's down, agent work waits and engineers work as before.

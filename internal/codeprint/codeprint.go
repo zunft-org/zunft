@@ -196,15 +196,33 @@ func (s *Store) Commit(ctx context.Context, repoID uuid.UUID) (string, error) {
 	return c, err
 }
 
+// refreshEvery bounds how often Overlap reloads the fingerprints from Postgres, so a busy server
+// doesn't re-read them on every check.
+const refreshEvery = 30 * time.Second
+
 // Overlap checks a text against every repository's fingerprint. The fingerprints are loaded
-// once and reloaded when a repository's changes, checked at most every 30 seconds.
+// once and reloaded when a repository's changes, checked at most every [refreshEvery].
 func (s *Store) Overlap(ctx context.Context, text string) (Match, bool, error) {
+	prints, err := s.snapshot(ctx)
+	if err != nil {
+		return Match{}, false, err
+	}
+	m, ok := Overlap(prints, text)
+	return m, ok, nil
+}
+
+// snapshot returns the fingerprints as an immutable map, refreshed into the store under the
+// lock and then copied out: the match that follows scans every repository's shingles, and it
+// must not hold the lock, or one slow egress check would serialize all the others. The refresh
+// keeps its freshness: at most every [refreshEvery], and only the repositories whose committed
+// fingerprint changed are fetched again.
+func (s *Store) snapshot(ctx context.Context) (map[string][]uint64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if time.Since(s.at) > 30*time.Second {
+	if time.Since(s.at) > refreshEvery {
 		heads, err := s.q.ListCodePrintCommits(ctx)
 		if err != nil {
-			return Match{}, false, err
+			return nil, err
 		}
 		next := map[uuid.UUID]loaded{}
 		for _, h := range heads {
@@ -215,7 +233,7 @@ func (s *Store) Overlap(ctx context.Context, text string) (Match, bool, error) {
 			}
 			raw, err := s.q.GetCodePrint(ctx, h.RepoID)
 			if err != nil {
-				return Match{}, false, err
+				return nil, err
 			}
 			next[h.RepoID] = loaded{repo: h.RepoName, commit: h.CommitSha, hashes: decode(raw)}
 		}
@@ -225,6 +243,5 @@ func (s *Store) Overlap(ctx context.Context, text string) (Match, bool, error) {
 	for _, l := range s.loaded {
 		prints[l.repo] = l.hashes
 	}
-	m, ok := Overlap(prints, text)
-	return m, ok, nil
+	return prints, nil
 }

@@ -584,9 +584,6 @@ func (s *Service) apply(ctx context.Context, src dbq.Source, remotes []Remote) (
 			continue
 		}
 		branch := rm.DefaultBranch
-		if branch == "" {
-			branch = "main"
-		}
 		cur, known := byExt[rm.ExternalID]
 		twin, twinFor := orphans[rm.ExternalID]
 		revived := false

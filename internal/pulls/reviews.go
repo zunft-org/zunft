@@ -16,6 +16,7 @@ import (
 	"zunft/internal/outbox"
 	"zunft/internal/qa"
 	"zunft/internal/runs"
+	"zunft/internal/xtext"
 )
 
 // QA's review of a person's pull request stays current (D146). An engineer acks the first one
@@ -114,7 +115,7 @@ func (s *Service) reviewShown(ctx context.Context, pullID uuid.UUID) {
 	}
 	body := pr.ReviewBody
 	if shown != outbox.ReviewShownDone {
-		body = above + gfm.Fold(fmt.Sprintf("The review of `%s`", cut(pr.ReviewHead, 8)), pr.ReviewBody)
+		body = above + gfm.Fold(fmt.Sprintf("The review of `%s`", xtext.Short(pr.ReviewHead, 8)), pr.ReviewBody)
 	}
 	repo, err := s.runs.Repo(ctx, pr.RepoID)
 	if err != nil {
@@ -141,7 +142,7 @@ func (s *Service) reviewStanding(ctx context.Context, pr dbq.PullRequest) (strin
 	if pr.HeadSha == pr.ReviewHead {
 		return outbox.ReviewShownDone, ""
 	}
-	head := cut(pr.HeadSha, 8)
+	head := xtext.Short(pr.HeadSha, 8)
 	rr, err := s.qa.ReviewRequest(ctx, *pr.ReviewRequestID)
 	if err != nil {
 		s.log.Warn("github: where the review of a pull request stands", "pull", pr.Number, "err", err)
@@ -218,5 +219,5 @@ func (s *Service) reviewHeld(ctx context.Context, pr dbq.PullRequest, rv qa.Revi
 		return failed("Its review is made, and posting it here failed.")
 	}
 	return "held:" + pr.HeadSha + ":" + string(o.Status), gfm.Title("⏸️", "A new review waits in Zunft") +
-		fmt.Sprintf("Zunft's QA reviewed the new commits, now at `%s`. That review isn't posted here: an engineer decides on it in Zunft.", cut(pr.HeadSha, 8))
+		fmt.Sprintf("Zunft's QA reviewed the new commits, now at `%s`. That review isn't posted here: an engineer decides on it in Zunft.", xtext.Short(pr.HeadSha, 8))
 }

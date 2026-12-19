@@ -7,6 +7,7 @@
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import LimitChart from '#lib/components/LimitChart.svelte';
 	import { capacityQuery } from '#lib/queries.js';
+	import { agentOf } from '#lib/agents.js';
 	import { formatMs, formatTime, formatTokens, timeAgo } from '#lib/format.js';
 
 	// The settings' reference in the docs.
@@ -18,18 +19,10 @@
 	// Re-read the clock with every refresh, so the chart ends at the latest data.
 	const now = $derived(capacity.dataUpdatedAt || Date.now());
 
-	// Callers by name.
-	const roleNames: Record<string, string> = {
-		qa: 'QA',
-		engineer: 'Engineer',
-		indexer: 'Indexer',
-		auditor: 'Auditor',
-		compactor: 'Compactor',
-		architect: 'Architect'
-	};
+	// Callers by name: a run's caller is its agent's role, named by the guild's own names.
 	function callerName(kind: string, name: string): string {
 		if (kind === 'service' && name === 'mem0') return 'Mem0';
-		if (kind === 'run') return `${roleNames[name] ?? name} runs`;
+		if (kind === 'run') return `${agentOf(name).name} runs`;
 		// People (D116): the chat, and their harnesses on Zunft's model endpoint. One group each,
 		// never a person; their calls take no slot at the gate.
 		if (kind === 'person') return name === 'chat' ? "People's chats" : "People's harnesses";
@@ -52,7 +45,7 @@
 
 <div class="flex flex-col gap-5">
 	<section
-		class="flex flex-wrap items-center gap-x-10 gap-y-5 rounded-xl bg-foreground p-6 text-white"
+		class="dark flex flex-wrap items-center gap-x-10 gap-y-5 rounded-xl bg-band p-6 text-foreground"
 		aria-label="Model calls now"
 	>
 		{#if !data}

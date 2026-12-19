@@ -107,7 +107,7 @@ func run(args []string) error {
 }
 
 // serveInternal serves the cluster-internal endpoints runs and Mem0 talk to: in the server
-// the model proxy, MCP for runs and the runner API; in the worker the git and module proxy.
+// the model proxy, MCP for runs and the runner API; in the worker the git proxy.
 // The ingress never routes here.
 func serveInternal(ctx context.Context, addr string, handlers map[string]http.Handler, log *slog.Logger) error {
 	mux := http.NewServeMux()
@@ -144,9 +144,11 @@ func listen(ctx context.Context, name, addr string, h http.Handler, log *slog.Lo
 	return nil
 }
 
-func serve(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, svc api.Services, log *slog.Logger) error {
+func serve(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, svc api.Services, extra api.ExtraHandlers, log *slog.Logger) error {
 	c, mem := svc.Core, svc.Memory
-	sm := auth.NewSessionManager(pool, cfg)
+	// The session manager is built with the services (wiring assigns it), so the server's
+	// middleware and the API's logout use the same one.
+	sm := svc.Sessions
 	oidc, err := auth.NewOIDC(ctx, cfg, c, sm, log)
 	if err != nil {
 		return err
@@ -168,14 +170,14 @@ func serve(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, svc api.S
 		}
 		_, _ = w.Write([]byte("ok"))
 	})
-	if svc.GitHubWebhook != nil {
-		r.Handle("/webhooks/github", svc.GitHubWebhook)
+	if extra.GitHubWebhook != nil {
+		r.Handle("/webhooks/github", extra.GitHubWebhook)
 	}
 	// MCP and the model endpoint authenticate with personal tokens, not the session cookie.
-	if svc.ModelEndpoint != nil {
-		r.Handle("/v1/*", svc.ModelEndpoint)
+	if extra.ModelEndpoint != nil {
+		r.Handle("/v1/*", extra.ModelEndpoint)
 	}
-	r.Handle("/mcp", mcpserver.Handler(c, mem, &mcpserver.Sources{Catalog: svc.Catalog, Briefings: svc.Briefings, Repos: svc.Runs, Summaries: svc.Indexer, Jira: svc.Jira, Cases: svc.Cases}, version, log))
+	r.Handle("/mcp", mcpserver.Handler(c, mem, &mcpserver.Sources{Catalog: svc.Catalog, Briefings: extra.Briefings, Repos: svc.Runs, Summaries: svc.Indexer, Jira: svc.Jira, Cases: svc.Cases}, version, log))
 	// Live updates: the browsers learn which tables changed (live.Hub, from Postgres notifications).
 	hub := live.New(cfg.DatabaseURL, log)
 	go hub.Run(ctx)
@@ -187,7 +189,6 @@ func serve(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, svc api.S
 			r.Post("/api/chat/ask", svc.Threads.Ask)
 		}
 		oidc.Routes(r)
-		svc.Sessions = sm
 		api.Register(humachi.New(r, api.Config(version)), svc)
 	})
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) {

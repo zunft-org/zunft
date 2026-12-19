@@ -19,12 +19,12 @@ How Zunft is built: processes, packages, integrations, flows and data. This page
                       Ingress (one, secured by the team)
                       / (UI)   /api   /mcp   /webhooks/github
                                         │
-          ┌── namespace zunft-system ───▼─────────────────────────┐
+          ┌── Zunft's namespace (e.g. zunft) ──▼────────────────┐
           │  zunft server (2+ replicas)                           │
           │  Web UI · REST API · MCP · webhooks · model proxy ────┼──► LiteLLM ──► chat and embedding models
           │       │                                               │
           │       ▼                                               │
-          │  PostgreSQL + pgvector ◄──── zunft worker ────────────┼──► Jira, GitHub, Mimir, Loki, Kubernetes API
+          │  PostgreSQL + pgvector ◄──── zunft worker ────────────┼──► Jira, GitHub; planned: Mimir, Loki, Kubernetes API
           │  (Zunft data, River,         (River jobs, git proxy,  │
           │   Mem0 vectors, model gate)   repo cache on a PVC)    │
           │                                   │                   │
@@ -37,7 +37,7 @@ How Zunft is built: processes, packages, integrations, flows and data. This page
           │  gVisor runtime if the cluster has it                 │
           └───────────────────────────────────────────────────────┘
 
-  Alertmanager ──► zunft server (webhook, inside the cluster)
+  Alertmanager ──► zunft server (webhook, inside the cluster)   (planned)
 ```
 
 Mimir, Loki, Alertmanager and the Kubernetes API as sources are planned ([the full design](design.md#planned-sources)).
@@ -52,7 +52,7 @@ Mimir, Loki, Alertmanager and the Kubernetes API as sources are planned ([the fu
 | SearXNG | Deployment | The web search behind `search_web` (D70) |
 | PostgreSQL + pgvector | The Postgres you already run, or an operator such as CloudNativePG | Zunft data, River queue, Mem0 vectors (in their own schema) |
 
-Workers share nothing but Postgres. River spreads jobs over them and elects one to insert periodic jobs. Each worker keeps its own repo cache and fetches a repository when it first needs it; the git and module proxies forward to the remotes, so any worker serves any run. A running agent run is watched by one worker under a lease in Postgres (`runs.supervisor`, renewed every 30 s, lapsing after 90 s); a stopping worker hands its runs over at once, and a periodic job lets another worker adopt runs whose lease lapsed. The analysis after a fetch is claimed per head and Zunft version, so each head is analysed once.
+Workers share nothing but Postgres. River spreads jobs over them and elects one to insert periodic jobs. Each worker keeps its own repo cache and fetches a repository when it first needs it; the git proxy forwards to the remotes, so any worker serves any run. A running agent run is watched by one worker under a lease in Postgres (`runs.supervisor`, renewed every 30 s, lapsing after 90 s); a stopping worker hands its runs over at once, and a periodic job lets another worker adopt runs whose lease lapsed. The analysis after a fetch is claimed per head and Zunft version, so each head is analysed once.
 
 ## Packages
 
@@ -357,7 +357,7 @@ PostgreSQL holds everything except Mem0's internals.
 - **The API:** every operation but logout needs a session. One middleware refuses a call without one, before its input is read, so a handler can't forget to; a test walks every operation without a session. Domain errors become HTTP problems in one place too (`register` in `internal/api`): a person's mistake is a 422 with its message, never an unexplained 500.
 - **Network policies:**
   - `zunft-runs` may reach only the Zunft server's internal port (model proxy, MCP for runs, runner API), the worker's internal port (git proxy, dependencies) and DNS. Run tokens work nowhere else. Fetch sandboxes (pods labelled `app.kubernetes.io/name=zunft-fetch`, D99) may also reach the internet, but not the cluster's own networks or the cloud's metadata address (`runs.fetch.egressExcept`).
-  - `zunft-system` may reach only LiteLLM, Jira, GitHub.com, Mimir, Loki, the Kubernetes API, Mem0 and Presidio. Runs' dependencies come from fetch sandboxes in the runs' namespace, not from the worker (D99).
+  - Zunft's own namespace may reach only LiteLLM, Jira, GitHub.com, Mimir, Loki, the Kubernetes API, Mem0 and Presidio. Runs' dependencies come from fetch sandboxes in the runs' namespace, not from the worker (D99).
   - Mem0 may reach only Postgres and the server's model proxy, and only Zunft may reach Mem0.
   - Agents' web tools (D66) go out from the server through an egress proxy (e.g. Stripe's smokescreen): HTTPS only, no internal or cluster addresses, no model providers; the server checks the same itself. With SearXNG instead of Brave (D70), SearXNG may reach its search engines. Nothing else in Zunft reaches the open internet.
   - Nothing outside the cluster reaches the internal port (`:8071`): the ingress routes only the web port.

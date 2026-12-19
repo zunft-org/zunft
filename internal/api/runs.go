@@ -8,6 +8,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
 
+	"zunft/internal/core"
 	"zunft/internal/engineer"
 	"zunft/internal/enum"
 	"zunft/internal/outbox"
@@ -391,15 +392,22 @@ func registerRuns(a huma.API, s *server) {
 		if err != nil {
 			return nil, err
 		}
-		// The Compactor's checks start from its package: they need the map (D90).
-		if r, err := s.runs.Run(ctx, in.ID); err == nil && r.Kind() == runs.KindCompaction && r.Status != enum.RunQueued && r.Status != enum.RunRunning {
-			if _, err := s.planner.CheckNow(ctx, u, r.RepoID); err != nil {
-				return nil, err
-			}
-			return out(runs.RetryResult{Note: "The check is queued; it starts when a slot is free."}, nil)
-		}
-		return out(s.runs.RetryRun(ctx, u, in.ID))
+		return s.retryRun(ctx, u, in.ID)
 	})
+}
+
+// retryRun starts an ended run's work again. Most kinds go through the core (RetryRun), which
+// asks the kind's package what starting it again means; the Compactor's checks start from its
+// package, because they need the map (D90). What a new kind's retry is lives with its kind in
+// internal/runs (kinds.go); a kind with one of its own adds its case next to its entry.
+func (s *server) retryRun(ctx context.Context, u core.User, id uuid.UUID) (*Out[runs.RetryResult], error) {
+	if r, err := s.runs.Run(ctx, id); err == nil && r.Kind() == runs.KindCompaction && r.Status != enum.RunQueued && r.Status != enum.RunRunning {
+		if _, err := s.planner.CheckNow(ctx, u, r.RepoID); err != nil {
+			return nil, err
+		}
+		return out(runs.RetryResult{Note: "The check is queued; it starts when a slot is free."}, nil)
+	}
+	return out(s.runs.RetryRun(ctx, u, id))
 }
 
 // workItemOut adds the outbox item of the ticket's change set.
@@ -411,6 +419,23 @@ func (s *server) workItemOut(ctx context.Context, w engineer.WorkItem) (WorkItem
 	var err error
 	it.Outbox, err = s.outbox.ForChangeSet(ctx, w.ChangeSet.ID)
 	return it, err
+}
+
+// runTaskLabel names what a run of a kind whose record lives in an agent package did, for the
+// run's list and page. What a kind's run counts as its task lives with the kind in internal/runs
+// (kinds.go); these two need the package's record of what the run made, so the API fills them
+// from the agents beside the table.
+func (s *server) runTaskLabel(ctx context.Context, r runs.Run, it *RunItem) {
+	if r.Kind() == runs.KindCompaction {
+		if c, err := s.compactor.CompactionOfRun(ctx, r.ID); err == nil {
+			it.Task = fmt.Sprintf("%d findings against related repositories", len(c.Findings))
+		}
+	}
+	if r.Kind() == runs.KindSummary {
+		if sum, err := s.indexer.SummaryOfRun(ctx, r.ID); err == nil {
+			it.Task = "Summary at commit " + sum.Commit[:min(8, len(sum.Commit))]
+		}
+	}
 }
 
 func (s *server) runItem(ctx context.Context, r runs.Run, withReview bool) (RunItem, error) {
@@ -449,19 +474,10 @@ func (s *server) runItem(ctx context.Context, r runs.Run, withReview bool) (RunI
 			return it, err
 		}
 	}
-	if r.Kind() == runs.KindCompaction {
-		if c, err := s.compactor.CompactionOfRun(ctx, r.ID); err == nil {
-			it.Task = fmt.Sprintf("%d findings against related repositories", len(c.Findings))
-		}
-	}
+	s.runTaskLabel(ctx, r, &it)
 	if withReview {
 		if it.Reads, err = s.runs.RunReads(ctx, r.ID); err != nil {
 			return it, err
-		}
-	}
-	if r.Kind() == runs.KindSummary {
-		if sum, err := s.indexer.SummaryOfRun(ctx, r.ID); err == nil {
-			it.Task = "Summary at commit " + sum.Commit[:min(8, len(sum.Commit))]
 		}
 	}
 	ticket := r.WorkItemID

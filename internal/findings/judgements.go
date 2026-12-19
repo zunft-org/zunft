@@ -60,8 +60,8 @@ func judgementFrom(j dbq.FindingJudgement) Judgement {
 // AddJudgement stores a judgement: "handled elsewhere" waits for an engineer, the others are noted.
 func (s *Store) AddJudgement(ctx context.Context, j NewJudgement) error {
 	status := "noted"
-	if j.Verdict == "elsewhere" {
-		status = "pending"
+	if j.Verdict == VerdictElsewhere {
+		status = StatusPending
 	}
 	var ev []byte
 	if j.Evidence != nil {
@@ -167,7 +167,7 @@ func (s *Store) AcceptJudgement(ctx context.Context, by core.User, id uuid.UUID)
 // KeepJudgement says the finding holds after all. The Compactor checks it again only when asked
 // to, and doesn't propose the place the engineer rejected again (D94).
 func (s *Store) KeepJudgement(ctx context.Context, by core.User, id uuid.UUID) error {
-	return s.decideJudgement(ctx, by, id, "kept", nil)
+	return s.decideJudgement(ctx, by, id, StatusKept, nil)
 }
 
 // decideJudgement decides a judgement that waits, and every other of its finding that waits the

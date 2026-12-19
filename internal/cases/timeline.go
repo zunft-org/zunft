@@ -15,6 +15,7 @@ import (
 	"zunft/internal/outbox"
 	"zunft/internal/pipeline"
 	"zunft/internal/runs"
+	"zunft/internal/xtext"
 )
 
 // CaseEvent is something that happened in a case, for its timeline.
@@ -234,11 +235,9 @@ func outboxEvents(add func(CaseEvent), ob *outbox.Item, what string) {
 }
 
 func clip(s string, n int) string {
-	s = strings.Join(strings.Fields(s), " ")
-	if len(s) <= n {
-		return s
-	}
-	return s[:n] + "…"
+	// Collapsed first (a line of a run event reads whole), then cut by xtext: a timeline line
+	// never splits a rune, and the cut itself lives in one place.
+	return xtext.ClipBytes(strings.Join(strings.Fields(s), " "), n)
 }
 
 // designEvents are what happened to one of the case's designs (D103). It returns the Architect's

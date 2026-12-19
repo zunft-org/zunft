@@ -280,8 +280,9 @@ func TestFakeModel(t *testing.T) {
 		t.Errorf("recorded %+v", c)
 	}
 
-	// Mem0's extraction keeps the new messages as one fact.
-	prompt := "## Existing Memories\n[]\n\n## New Messages\nuser: billing-api is never deployed on Fridays\n\n## Observation Date\n2026-12-06"
+	// Mem0's extraction keeps the new messages as one fact. The user prompt carries Zunft's
+	// marker (mem0/app.py), not the upstream prompt wording: the fake keys on the marker.
+	prompt := "## Existing Memories\n[]\n\n## New Messages\nuser: billing-api is never deployed on Fridays\n\n## Observation Date\n2026-12-06\n\n## Custom Instructions\n… Marker: zunft-mem0-extract."
 	body, _ := json.Marshal(map[string]any{
 		"response_format": map[string]string{"type": "json_object"},
 		"messages": []map[string]string{

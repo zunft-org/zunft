@@ -9,6 +9,7 @@
 	import TopNav from '#lib/components/TopNav.svelte';
 	import NewCaseDialog from '#lib/components/NewCaseDialog.svelte';
 	import FirstRunDialog from '#lib/components/FirstRunDialog.svelte';
+	import CommandPalette from '#lib/components/CommandPalette.svelte';
 	import { meQuery } from '#lib/queries.js';
 	import { ApiError, api, unwrap } from '#lib/api/client.js';
 	import { connect } from '#lib/live.js';
@@ -58,6 +59,7 @@
 	</main>
 	<NewCaseDialog />
 	<FirstRunDialog />
+	<CommandPalette />
 {:else if me.isError && !(me.error instanceof ApiError && me.error.status === 401)}
 	<div class="p-8 text-destructive">{me.error.message}</div>
 {:else}

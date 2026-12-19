@@ -13,7 +13,6 @@ Review of everything that leaves the organisation through Zunft, done on 2026-12
 | `fetch_url` | agent runs | an address: host, path, query | public addresses only, no model providers, no encoded data in the address, content checks on addresses the agent built itself, run budget, audit |
 | `search_code` | agent runs | a code search query (Sourcegraph) | as `search_web` |
 | Dependencies | fetch sandboxes (D99) | whatever the command and the packages' install scripts send: the command a run asked for and its dependency files, to package registries and the hosts they name | the command approved for the repository by a person, or for every repository by the deployment (`ZUNFT_DEPENDENCY_COMMANDS`, D120); the files the base commit's, or approved by a person with their diff; no code, no git access, no Zunft credentials in the sandbox; the cluster's own networks unreachable |
-| Go version check | the worker | module paths (proxy.golang.org) | only modules on well-known hosts, never GOPRIVATE, never a path with an internal name |
 
 Zunft itself never talks to a model provider.
 
@@ -53,7 +52,6 @@ Each row is a test in `internal/egress/egress_test.go` (`TestBypasses`, `TestQue
 | A copied line of internal code, also reformatted on one line | relied on the judge | refused: No internal code |
 | A sentence copied from a README or a comment | relied on the judge | refused: No internal code (13 words or more) |
 | Licence text, vendored code, lock files | | pass: not ours, not indexed |
-| An internal Go module path in the version check | **would have been sent** | not asked: well-known hosts only, never GOPRIVATE or internal names |
 | German umlauts, a whole word in Cyrillic | | pass, as they should |
 
 ## Residual risks, and what to decide before go-live

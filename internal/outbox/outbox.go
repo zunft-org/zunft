@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -27,6 +26,7 @@ import (
 	"zunft/internal/githubapp"
 	"zunft/internal/pipeline"
 	"zunft/internal/runs"
+	"zunft/internal/xtext"
 )
 
 // Item is one write waiting for, or done after, an ack.
@@ -1049,7 +1049,7 @@ func (s *Service) TakeBackMoved(ctx context.Context) (int, error) {
 			} else if own {
 				continue
 			}
-			reason := fmt.Sprintf("Someone else pushed to %s after %s.", w.cs.Branch, short(w.lease))
+			reason := fmt.Sprintf("Someone else pushed to %s after %s.", w.cs.Branch, xtext.Short(w.lease, 8))
 			o, err := s.q.WithdrawMovedPush(ctx, dbq.WithdrawMovedPushParams{ID: w.item.ID, Reason: reason, MovedTo: to})
 			if errors.Is(err, pgx.ErrNoRows) {
 				continue // acked or rejected meanwhile: the push itself finds the branch moved
@@ -1217,10 +1217,10 @@ func (s *Service) openPull(ctx context.Context, o dbq.OutboxItem, tc engineer.To
 	// which is edited in place once the push is recorded, whoever acked it (Execute; D140, D141).
 	if !created && !it.WithoutAck && !s.tells(ctx, o) {
 		msg := gfm.Title("🚀", "New version of this change") +
-			fmt.Sprintf("Zunft pushed a new version of this change (%s); %s approved it in Zunft.", short(cs.HeadSHA), it.DecidedBy)
+			fmt.Sprintf("Zunft pushed a new version of this change (%s); %s approved it in Zunft.", xtext.Short(cs.HeadSHA, 8), it.DecidedBy)
 		if it.ChecksFix != nil {
 			msg = gfm.Title("🚀", "Zunft pushed a fix") + fmt.Sprintf("Zunft pushed a fix for the failing checks %s (%s); %s approved it in Zunft.",
-				strings.Join(it.ChecksFix.Checks, ", "), short(cs.HeadSHA), it.DecidedBy)
+				strings.Join(it.ChecksFix.Checks, ", "), xtext.Short(cs.HeadSHA, 8), it.DecidedBy)
 		}
 		if cs.Summary != "" {
 			msg += gfm.Fold("What the Engineer changed", quote(cs.Summary))
@@ -1283,7 +1283,7 @@ func prTitle(wi engineer.WorkItem, cs engineer.ChangeSet) string {
 func (s *Service) pullBody(wi engineer.WorkItem, cs engineer.ChangeSet, by, template string, others []string, describe, summary int) string {
 	// The Engineer's draft, used as it is: cut to what the path holds, the attribution still ends it.
 	if body := strings.TrimSpace(cs.PRBody); body != "" && describe+summary > 0 {
-		return clip(body, describe+summary) + "\n\n" + attribution(wi, by, s.baseURL)
+		return xtext.ClipBytes(body, describe+summary) + "\n\n" + attribution(wi, by, s.baseURL)
 	}
 	frags := bodyFragments(wi, cs, others, describe, summary)
 	if template == "" {
@@ -1306,26 +1306,8 @@ func (s *Service) pullBody(wi engineer.WorkItem, cs engineer.ChangeSet, by, temp
 	return arrangeBody(template, frags, attribution(wi, by, s.baseURL), cs)
 }
 
-func short(sha string) string {
-	if len(sha) > 8 {
-		return sha[:8]
-	}
-	return sha
-}
-
 func quote(s string) string {
-	return "> " + strings.ReplaceAll(clip(s, 4000), "\n", "\n> ")
-}
-
-// clip shortens s to at most n bytes, on a rune boundary.
-func clip(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	for n > 0 && !utf8.RuneStart(s[n]) {
-		n--
-	}
-	return s[:n] + "…"
+	return "> " + strings.ReplaceAll(xtext.ClipBytes(s, 4000), "\n", "\n> ")
 }
 
 // caseRepos names the other repositories that have tasks in a task's case: what a plan that

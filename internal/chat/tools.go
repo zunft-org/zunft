@@ -20,6 +20,7 @@ import (
 	"zunft/internal/jira"
 	"zunft/internal/memory"
 	"zunft/internal/runs"
+	"zunft/internal/xtext"
 )
 
 // Prefix starts the name of every tool of Zunft's, so none is mistaken for a tool of the
@@ -170,18 +171,12 @@ func (k *Knowledge) Tools(ctx context.Context, harness bool) []Tool {
 
 func quote(s string) string {
 	s = strings.Join(strings.Fields(s), " ")
-	if len(s) > 60 {
-		s = s[:60] + "…"
-	}
-	return "“" + s + "”"
+	return "“" + xtext.ClipBytes(s, 60) + "”"
 }
 
 func short(s string, n int) string {
 	s = strings.Join(strings.Fields(s), " ")
-	if len(s) > n {
-		return s[:n] + "…"
-	}
-	return s
+	return xtext.ClipBytes(s, n)
 }
 
 // repo finds a repository by the name a model gives it: its full name, or its last part where
@@ -701,10 +696,7 @@ func lines(n int) string {
 }
 
 func shortSHA(sha string) string {
-	if len(sha) > 10 {
-		return sha[:10]
-	}
-	return sha
+	return xtext.Short(sha, 10)
 }
 
 type serviceArgs struct {

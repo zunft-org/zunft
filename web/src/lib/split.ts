@@ -1,4 +1,5 @@
 import { cn } from '#lib/utils.js';
+import { isWide } from '#lib/wide.js';
 
 /** A row in a SplitView's list; the selected one is marked. */
 export function rowClass(selected: boolean) {
@@ -13,7 +14,7 @@ export function rowClass(selected: boolean) {
 export function reveal(detail?: HTMLElement | null) {
 	if (!detail) return;
 	detail.scrollTop = 0;
-	if (!matchMedia('(min-width: 1024px)').matches) {
+	if (!isWide()) {
 		detail.scrollIntoView({ block: 'start', behavior: 'smooth' });
 	}
 }

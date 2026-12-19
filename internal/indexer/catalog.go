@@ -8,10 +8,8 @@ package indexer
 import (
 	"context"
 	"log/slog"
-	"strings"
 
 	"zunft/internal/catalog"
-	"zunft/internal/quote"
 	"zunft/internal/relations"
 	"zunft/internal/repocache"
 	"zunft/internal/runs"
@@ -25,9 +23,6 @@ type CatalogRecorder struct {
 	Cache     *repocache.Cache
 	Log       *slog.Logger
 }
-
-// The most of a file read to check a connection's line.
-const maxConnectionFile = 4 << 20
 
 // Record applies an Indexer run's services to the catalog. A service is kept when one of its
 // evidence files exists at the commit; its facts are used at once (origin agent). A run without
@@ -134,23 +129,16 @@ func (rec *CatalogRecorder) connections(ctx context.Context, repo runs.Repo, sum
 	find := func(path string, line int, q string) (int, string, bool) {
 		lines, ok := files[path]
 		if !ok {
-			b, err := repocache.ReadFile(ctx, dir, sum.Commit, path, maxConnectionFile)
-			if err == nil {
-				lines = strings.Split(string(b), "\n")
+			var err error
+			if lines, err = repocache.Lines(ctx, dir, sum.Commit, path); err != nil {
+				lines = nil
 			}
 			files[path] = lines
 		}
-		if q != "" {
-			line = quote.Locate(lines, line, q)
+		if line, text := repocache.FindQuote(lines, line, q); line > 0 {
+			return line, text, true
 		}
-		if line < 1 || line > len(lines) {
-			return 0, "", false
-		}
-		text := strings.TrimSpace(lines[line-1])
-		if r := []rune(text); len(r) > 300 {
-			text = string(r[:300]) + "…"
-		}
-		return line, text, true
+		return 0, "", false
 	}
 	var found []relations.Found
 	dropped := 0

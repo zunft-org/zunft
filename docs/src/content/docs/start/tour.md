@@ -34,7 +34,7 @@ Open http://localhost:5175 and log in as `lena` with the password `password`.
 
 ## 2. Remember something for yourself
 
-Open **Knowledge → Team memory**. On the *Personal* tab, under *Add to personal memory*, enter
+Open **Knowledge → Memory**. On the *Personal* tab, under *Add to personal memory*, enter
 
 > billing-api's integration tests need the ledger stub running (make stub-ledger)
 
@@ -48,11 +48,11 @@ Click **Share…** on the entry, keep *Team* and click **Propose**. **Work › T
 
 Open a private browser window (it has its own login), go to http://localhost:5175 and log in as `jonas`. Open **Work › To confirm**, then the entry, and click **Keep in memory**.
 
-Under **Knowledge → Team memory → Team** the entry now reads *Confirmed by Jonas Weber · expires …*. Agents and tools use it from now on. It expires unless someone confirms it again.
+Under **Knowledge → Memory → Team** the entry now reads *Confirmed by Jonas Weber · expires …*. Agents and tools use it from now on. It expires unless someone confirms it again.
 
 ## 5. Create a token for OpenCode
 
-Back as Lena: on the **Team memory** page, click **Connect OpenCode** (or the avatar at the top right, then **Your tokens**). Name it *OpenCode on my laptop* and click **Create token**. Copy the token; it's shown only once, together with the configuration.
+Back as Lena: on the **Memory** page, click **Connect OpenCode** (or the avatar at the top right, then **Your tokens**). Name it *OpenCode on my laptop* and click **Create token**. Copy the token; it's shown only once, together with the configuration.
 
 ```sh
 export ZUNFT_TOKEN=zft_…

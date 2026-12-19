@@ -14,6 +14,15 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"zunft/internal/xtext"
+)
+
+// The layout the runner establishes in a run's sandbox (ZUNFT_RUN_DIR): the run's own checkout
+// and the related repositories it may read, next to it under neighbours/<name>.
+const (
+	RunDir        = "/home/agent/work"
+	RepoDir       = RunDir + "/repo"
+	NeighboursDir = RunDir + "/neighbours"
 )
 
 // Spec is what a run needs to start.
@@ -81,7 +90,7 @@ func (p Process) Run(ctx context.Context, s Spec) (string, error) {
 	go func() { done <- cmd.Wait() }()
 	select {
 	case err := <-done:
-		return tail(out.String()), err
+		return xtext.Tail(strings.TrimSpace(out.String()), 4000), err
 	case <-ctx.Done():
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
 		select {
@@ -90,14 +99,6 @@ func (p Process) Run(ctx context.Context, s Spec) (string, error) {
 			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 			<-done
 		}
-		return tail(out.String()), errors.Join(ctx.Err(), errors.New("stopped"))
+		return xtext.Tail(strings.TrimSpace(out.String()), 4000), errors.Join(ctx.Err(), errors.New("stopped"))
 	}
-}
-
-func tail(s string) string {
-	s = strings.TrimSpace(s)
-	if len(s) > 4000 {
-		return "…" + s[len(s)-4000:]
-	}
-	return s
 }

@@ -21,6 +21,7 @@ import (
 	"zunft/internal/jira"
 	"zunft/internal/memory"
 	"zunft/internal/runs"
+	"zunft/internal/xtext"
 )
 
 // Budget is the briefing's size in characters, about 6k tokens: a fraction of a laptop model's
@@ -160,7 +161,7 @@ func (b *Builder) Build(ctx context.Context, viewer core.User, req Request) (str
 		if sum != nil {
 			w.h("About " + repo.Name)
 			w.text(sum.Text, 6000)
-			w.line(fmt.Sprintf("(Zunft's summary at commit %s of the default branch.)", short(sum.Commit)))
+			w.line(fmt.Sprintf("(Zunft's summary at commit %s of the default branch.)", xtext.Short(sum.Commit, 8)))
 		}
 		docs, err := b.Runs.Docs(ctx, repo.ID)
 		if err != nil {
@@ -174,7 +175,7 @@ func (b *Builder) Build(ctx context.Context, viewer core.User, req Request) (str
 				guides = docs
 			}
 			for _, d := range guides {
-				w.line(fmt.Sprintf("From %s (commit %s):", d.Path, short(d.Commit)))
+				w.line(fmt.Sprintf("From %s (commit %s):", d.Path, xtext.Short(d.Commit, 8)))
 				w.text(d.Content, 6000)
 			}
 		}
@@ -193,7 +194,7 @@ func (b *Builder) Build(ctx context.Context, viewer core.User, req Request) (str
 		}
 	}
 
-	open, err := b.Findings.List(ctx, "", 500)
+	open, err := b.Findings.List(ctx, "", "", 500)
 	if err != nil {
 		return "", err
 	}
@@ -337,13 +338,6 @@ func serviceLine(s catalog.Service, all []catalog.Service) string {
 	return strings.Join(parts, "; ")
 }
 
-func short(sha string) string {
-	if len(sha) > 8 {
-		return sha[:8]
-	}
-	return sha
-}
-
 // writer collects the briefing in Markdown and stops at the budget.
 type writer struct {
 	b    strings.Builder
@@ -358,7 +352,7 @@ func (w *writer) line(s string) { w.add(s + "\n") }
 func (w *writer) text(s string, limit int) {
 	s = strings.TrimSpace(s)
 	if len(s) > limit {
-		s = s[:limit] + "\n…"
+		s = xtext.Short(s, limit) + "\n…"
 	}
 	w.add(s + "\n")
 }

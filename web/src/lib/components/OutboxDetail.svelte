@@ -18,6 +18,7 @@
 	import { ackOutbox, rejectOutbox } from '#lib/outbox.js';
 	import { fileMarks } from '#lib/reviews.js';
 	import { formatDateTime, timeAgo } from '#lib/format.js';
+	import { severityOf, verdictLabel } from '#lib/present.js';
 	import { cn } from '#lib/utils.js';
 
 	// A push that waits for an ack: the facts at a glance, then why, what changed, QA's review and
@@ -73,16 +74,6 @@
 		busy = false;
 	}
 
-	const qaVerdicts: Record<string, string> = {
-		approve: 'Approved',
-		comment: 'Comments',
-		request_changes: 'Asks for changes'
-	};
-	const sevTone = {
-		high: 'text-destructive',
-		medium: 'text-warning',
-		low: 'text-muted-foreground'
-	} as const;
 	const dt =
 		'text-[11px] leading-[14px] font-semibold tracking-[0.06em] text-muted-foreground uppercase';
 	const dd = 'text-[13px] leading-[18px] font-medium';
@@ -137,7 +128,7 @@
 				<dt class={dt}>QA</dt>
 				<dd class={cn(dd, cs.qa?.review?.verdict === 'request_changes' && 'text-warning')}>
 					{#if cs.qa?.review}
-						{qaVerdicts[cs.qa.review.verdict]}{blockers
+						{verdictLabel[cs.qa.review.verdict]}{blockers
 							? `, ${blockers} ${blockers === 1 ? 'blocker' : 'blockers'}`
 							: cs.qaRounds
 								? `, ${cs.qaRounds} ${cs.qaRounds === 1 ? 'revision' : 'revisions'}`
@@ -164,7 +155,7 @@
 						A fix for checks that failed
 					{:else if finding}
 						A finding of the Auditor ·
-						<span class={cn('font-semibold capitalize', sevTone[finding.severity])}>
+						<span class={cn('font-semibold capitalize', severityOf(finding.severity).text)}>
 							{finding.severity}
 						</span>
 						· {finding.domain}

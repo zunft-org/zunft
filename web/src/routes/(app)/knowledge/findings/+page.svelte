@@ -2,6 +2,7 @@
 	import { tick } from 'svelte';
 	import { createQuery } from '@tanstack/svelte-query';
 	import { page } from '$app/state';
+	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import type { ResolvedPathname } from '$app/types';
 	import * as Empty from '#lib/components/ui/empty/index.js';
@@ -14,6 +15,7 @@
 	import { findingStanding } from '#lib/findings.js';
 	import { findingStatsQuery, findingsQuery } from '#lib/queries.js';
 	import { reveal, rowClass } from '#lib/split.js';
+	import { severityOf } from '#lib/present.js';
 	import { formatDateTime, shortAge } from '#lib/format.js';
 	import { cn } from '#lib/utils.js';
 
@@ -25,10 +27,29 @@
 	const stats = createQuery(() => findingStatsQuery());
 
 	type Tab = 'open' | 'dismissed' | 'resolved' | 'kinds';
-	let tab = $state<Tab>('open');
+	// The tab and the selection live in the address, so Back and a reload return to them (the
+	// pattern of Work, Chat and Runs): ?tab=… names the queue, ?id= the finding.
+	const isTab = (t: string | null): t is Tab =>
+		t === 'open' || t === 'dismissed' || t === 'resolved' || t === 'kinds';
+	const tab = $derived<Tab>(
+		isTab(page.url.searchParams.get('tab')) ? (page.url.searchParams.get('tab') as Tab) : 'open'
+	);
 	let search = $state('');
 	let repo = $state('');
 	let severity = $state('');
+
+	function to(changes: Record<string, string | null>) {
+		const q = new URLSearchParams(page.url.search);
+		for (const [k, v] of Object.entries(changes)) {
+			if (v === null) q.delete(k);
+			else q.set(k, v);
+		}
+		const qs = q.toString();
+		void goto(`${resolve('/(app)/knowledge/findings')}${qs ? `?${qs}` : ''}` as ResolvedPathname, {
+			replace: true,
+			reset: false
+		});
+	}
 
 	const byStatus = $derived({
 		open: (all.data ?? []).filter((f) => f.status === 'new' || f.status === 'acknowledged'),
@@ -60,37 +81,51 @@
 	});
 	const filtered = $derived(!!search.trim() || !!repo || !!severity);
 
-	let selectedId = $state<string | null>(null);
+	const selectedId = $derived(page.url.searchParams.get('id'));
 	const selected = $derived(items.find((f) => f.id === selectedId) ?? items[0] ?? null);
 	let listEl = $state<HTMLElement>();
 	let detailEl = $state<HTMLElement>();
 
-	// A link to one finding (?id=): once the list loaded, show it under its status.
-	const deepId = $derived(page.url.searchParams.get('id') ?? '');
-	let deepLinked = $state(false);
+	// A finding named in the address opens selected and in view, once its tab's list is here.
+	let placed = false;
 	$effect(() => {
-		if (deepLinked || !deepId || !all.data) return;
-		const f = all.data.find((x) => x.id === deepId);
-		if (f) {
-			tab = f.status === 'dismissed' ? 'dismissed' : f.status === 'resolved' ? 'resolved' : 'open';
-			selectedId = f.id;
-			void tick().then(() =>
-				listEl
-					?.querySelector(`[data-item="${CSS.escape(f.id)}"]`)
-					?.scrollIntoView({ block: 'center' })
-			);
-		}
-		deepLinked = true;
+		if (placed || !selected) return;
+		placed = true;
+		void tick().then(() =>
+			listEl
+				?.querySelector(`[data-item="${CSS.escape(selected.id)}"]`)
+				?.scrollIntoView({ block: 'center' })
+		);
+	});
+
+	// A link that names a finding without a tab picks the tab its status lives in (a dismissed
+	// finding isn't in Closed… it is in Dismissed), once the findings are here.
+	$effect(() => {
+		if (page.url.searchParams.get('tab') || !selectedId || !all.data) return;
+		const f = all.data.find((x) => x.id === selectedId);
+		if (!f) return;
+		const statusTab: Tab =
+			f.status === 'dismissed' ? 'dismissed' : f.status === 'resolved' ? 'resolved' : 'open';
+		if (statusTab !== 'open') to({ tab: statusTab, id: selectedId });
 	});
 
 	function select(f: Finding) {
-		selectedId = f.id;
+		void to({ tab, id: f.id });
 		void tick().then(() => reveal(detailEl));
 	}
 	function onkeydown(e: KeyboardEvent) {
 		if (e.metaKey || e.ctrlKey || e.altKey) return;
 		const t = e.target as HTMLElement;
 		if (t.closest('input, textarea, select, [contenteditable], [role="dialog"]')) return;
+		// o opens the finding's case (via its task), like Work's queue opens a decision's case.
+		if (e.key === 'o') {
+			const task = selected?.task;
+			if (task) {
+				e.preventDefault();
+				void goto(resolve('/(app)/work/tasks/[id]', { id: task.id }));
+			}
+			return;
+		}
 		const step = ['j', 'ArrowDown'].includes(e.key) ? 1 : ['k', 'ArrowUp'].includes(e.key) ? -1 : 0;
 		const next = step && selected ? items[items.indexOf(selected) + step] : null;
 		if (!next) return;
@@ -103,16 +138,8 @@
 		);
 	}
 
-	const sevText = {
-		high: 'text-destructive',
-		medium: 'text-warning',
-		low: 'text-muted-foreground'
-	} as const;
-	const sevDot = {
-		high: 'bg-destructive',
-		medium: 'bg-attention/60',
-		low: 'bg-muted-foreground/40'
-	} as const;
+	const sevText = (s?: string | null) => severityOf(s).text;
+	const sevDot = (s?: string | null) => severityOf(s).dot;
 	const field =
 		'h-8 rounded-lg border border-input bg-background px-2.5 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-ring/50';
 </script>
@@ -126,7 +153,7 @@
 		<Segmented
 			label="Show"
 			value={tab}
-			onchange={(t) => (tab = t)}
+			onchange={(t) => to({ tab: t })}
 			items={[
 				{ id: 'open', label: 'Open', count: byStatus.open.length },
 				{ id: 'dismissed', label: 'Dismissed', count: byStatus.dismissed.length },
@@ -250,10 +277,10 @@
 							<span
 								class={cn(
 									'inline-flex w-[4.75rem] shrink-0 items-center gap-1.5 text-[13px] font-semibold capitalize',
-									sevText[f.severity]
+									sevText(f.severity)
 								)}
 							>
-								<span class={cn('size-2 rounded-full', sevDot[f.severity])} aria-hidden="true"
+								<span class={cn('size-2 rounded-full', sevDot(f.severity))} aria-hidden="true"
 								></span>
 								{f.severity}
 							</span>

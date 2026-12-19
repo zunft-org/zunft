@@ -2,6 +2,7 @@
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { invalidate } from '#lib/invalidate.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import DecisionBar from '#lib/components/DecisionBar.svelte';
 	import HintButton from '#lib/components/HintButton.svelte';
@@ -31,9 +32,7 @@
 		busy = true;
 		try {
 			await fn();
-			for (const key of [['case', caseId], ['cases'], ['work-items'], ['runs'], ['findings']]) {
-				void qc.invalidateQueries({ queryKey: key });
-			}
+			invalidate(qc, [['case', caseId], ['cases'], ['work-items'], ['runs'], ['findings']]);
 			toast.success(done);
 		} catch (err) {
 			toast.error(err instanceof Error ? err.message : String(err));

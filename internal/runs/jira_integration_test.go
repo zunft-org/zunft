@@ -1,6 +1,7 @@
 package runs_test
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"log/slog"
@@ -10,11 +11,13 @@ import (
 
 	"zunft/internal/jira"
 	"zunft/internal/jira/jiratest"
+	"zunft/internal/runs"
 	"zunft/internal/secretbox"
 )
 
 // A run's briefing carries the Jira issues its change mentions, and points at search_jira once a
-// project is connected.
+// project is connected: the issues hook (WithIssues), wired over the real Jira service as the
+// composition root does, is what carries them.
 func TestBriefingJiraIssues(t *testing.T) {
 	e := setup(t, 1000)
 	ctx := t.Context()
@@ -22,7 +25,27 @@ func TestBriefingJiraIssues(t *testing.T) {
 	_, _ = rand.Read(k)
 	box, _ := secretbox.New(base64.StdEncoding.EncodeToString(k))
 	js := jira.New(e.Pool, jira.Config{Box: box, AllowHTTP: true}, slog.Default())
-	e.Runs.WithJira(js)
+	e.Runs.WithIssues(func(ctx context.Context, title, description, head string) (map[string]string, error) {
+		vars := map[string]string{}
+		connected, err := js.Connected(ctx)
+		if err != nil || !connected {
+			return vars, err
+		}
+		vars["Jira"] = "yes"
+		issues, more, err := js.Mentioned(ctx, title, description, head)
+		if err != nil {
+			return vars, err
+		}
+		var parts []string
+		for _, is := range issues {
+			parts = append(parts, strings.TrimSpace(is.Text(runs.BriefingIssueSize)))
+		}
+		if len(more) > 0 {
+			parts = append(parts, "Also mentioned: "+strings.Join(more, ", ")+". Read them with "+runs.ToolPrefix+"get_jira_issue.")
+		}
+		vars["Issues"] = strings.Join(parts, "\n\n")
+		return vars, nil
+	})
 
 	// No project connected: the briefing says nothing of Jira.
 	rr := e.Request(t)

@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"zunft/internal/xtext"
 )
 
 // Result is one web search hit.
@@ -219,9 +221,5 @@ func escapePath(p string) string {
 }
 
 func clip(s string, n int) string {
-	r := []rune(s)
-	if len(r) <= n {
-		return s
-	}
-	return string(r[:n]) + "…"
+	return xtext.Clip(s, n)
 }

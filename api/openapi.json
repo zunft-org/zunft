@@ -7912,6 +7912,53 @@
         ]
       }
     },
+    "/api/dependency-requests/{id}": {
+      "get": {
+        "operationId": "get-dependency-request",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DependencyRequest"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "One dependency request, by id",
+        "tags": [
+          "Dependencies"
+        ]
+      }
+    },
     "/api/dependency-requests/{id}/approve": {
       "post": {
         "operationId": "approve-dependency-request",
@@ -8421,6 +8468,16 @@
                 "dismissed",
                 ""
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only findings of this repository, by its name",
+            "explode": false,
+            "in": "query",
+            "name": "repo",
+            "schema": {
+              "description": "Only findings of this repository, by its name",
               "type": "string"
             }
           },

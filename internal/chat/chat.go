@@ -23,6 +23,7 @@ import (
 
 	"zunft/internal/core"
 	"zunft/internal/llm"
+	"zunft/internal/xtext"
 )
 
 // defaultLookupRounds is how many times in one answer the model may look things up before it has
@@ -255,7 +256,7 @@ func (e *Engine) Run(ctx context.Context, req Request, sink Sink) (Result, error
 				// Not a tool there is: the model is told so, with the name it likely meant or
 				// the names there are. The log keeps what models get wrong.
 				use.Failed, use.Result = true, unknownTool(c.Name, names)
-				e.Log.Info("chat: the model called a tool there isn't", "name", clip(c.Name, 80), "caller", req.Caller.Kind+"/"+req.Caller.Name)
+				e.Log.Info("chat: the model called a tool there isn't", "name", xtext.ClipBytes(c.Name, 80), "caller", req.Caller.Kind+"/"+req.Caller.Name)
 				// Past the last round this is a refusal too: a model that guesses names instead
 				// of answering must be closed for it like one that calls what exists.
 				refused = refused || round >= e.lookups()
@@ -362,7 +363,7 @@ func unknownTool(name string, names []string) string {
 			best, dist = n, d
 		}
 	}
-	msg := "There is no tool named " + clip(name, 80) + "."
+	msg := "There is no tool named " + xtext.ClipBytes(name, 80) + "."
 	switch {
 	case best != "":
 		msg += " Did you mean " + best + "? Call it by that name."
@@ -375,14 +376,6 @@ func unknownTool(name string, names []string) string {
 		msg += ". Use one of them, by its name exactly as written, or answer without one."
 	}
 	return msg
-}
-
-// clip shortens a name the model made up to at most n bytes.
-func clip(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return strings.ToValidUTF8(s[:n], "") + "…"
 }
 
 // distance is the edit distance between two names.

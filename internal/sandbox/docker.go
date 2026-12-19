@@ -8,11 +8,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/moby/moby/api/pkg/stdcopy"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/client"
+
+	"zunft/internal/xtext"
 )
 
 // Docker runs each run in its own container from the run image, on a network without
@@ -151,5 +154,5 @@ func (d *Docker) logs(id string) string {
 	if _, err := stdcopy.StdCopy(&buf, &buf, io.LimitReader(rc, 1<<20)); err != nil {
 		return ""
 	}
-	return tail(buf.String())
+	return xtext.Tail(strings.TrimSpace(buf.String()), 4000)
 }

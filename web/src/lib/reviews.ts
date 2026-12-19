@@ -81,3 +81,16 @@ export function fileMarks(
 	}
 	return out;
 }
+
+/** For the diff's rows: which lines QA commented on, by file — the new line numbers of every
+ *  comment worth a person's eye (D122's gravest first). A comment's row stands out in the diff,
+ *  so a review is read against the code it is about, not only as cards. */
+export function pinLines(review: Pick<Review, 'comments'>): Record<string, number[]> {
+	const out: Record<string, number[]> = {};
+	for (const c of review.comments) {
+		if (c.line <= 0) continue;
+		const lines = (out[c.path] ??= []);
+		if (!lines.includes(c.line)) lines.push(c.line);
+	}
+	return out;
+}

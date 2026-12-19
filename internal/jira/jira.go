@@ -26,6 +26,7 @@ import (
 	"zunft/internal/core"
 	"zunft/internal/db/dbq"
 	"zunft/internal/secretbox"
+	"zunft/internal/xtext"
 )
 
 type Project struct {
@@ -390,7 +391,7 @@ func (s *Service) store(ctx context.Context, project uuid.UUID, f fields) error 
 		ProjectID: project, JiraID: f.JiraID, Key: f.Key, Type: f.Type, Status: f.Status, StatusCategory: f.Category,
 		Resolution: f.Resolution, Priority: f.Priority, Summary: f.Summary, Description: f.Description,
 		Labels: f.Labels, Components: f.Components, EpicKey: f.Epic, ParentKey: f.Parent, Assignee: f.Assignee,
-		Reporter: f.Reporter, Links: links, Comments: comments, CommentsText: clip(text.String(), 100000),
+		Reporter: f.Reporter, Links: links, Comments: comments, CommentsText: xtext.ClipBytes(text.String(), 100000),
 		CreatedAt: f.Created, UpdatedAt: f.Updated, ResolvedAt: f.Resolved,
 	})
 }
@@ -517,7 +518,7 @@ func (is Issue) Text(limit int) string {
 	if desc == "" {
 		desc = "(no description)"
 	}
-	desc = clip(desc, room*2/3)
+	desc = xtext.ClipBytes(desc, room*2/3)
 	var tail strings.Builder
 	used := len(desc)
 	var comments []string
@@ -526,7 +527,7 @@ func (is Issue) Text(limit int) string {
 		s := fmt.Sprintf("\n- %s, %s: %s", c.Author, c.Created.Format("2006-01-02"), strings.TrimSpace(c.Body))
 		if used+len(s) > room {
 			if len(comments) == 0 {
-				comments = append(comments, clip(s, room-used))
+				comments = append(comments, xtext.ClipBytes(s, room-used))
 			}
 			break
 		}

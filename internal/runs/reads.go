@@ -24,6 +24,35 @@ type ReadRepo struct {
 	Relation string    `json:"relation" doc:"How it's related to the run's repository"`
 }
 
+// RelationKind is how one repository is related to another, ranked the way a run reads its
+// neighbours' code: the repositories a change can break (those that call or use this one) come
+// first (D91). The relation is stored as an English sentence for the briefing; the rank is what
+// the ordering matches on, so rewording the sentence can't silently change which repository a
+// run reads first. It lives in the runs core because both runs and relations (which builds on
+// this package) order by it.
+type RelationKind int
+
+const (
+	RelationCalls   RelationKind = iota // "calls this repository"
+	RelationLibrary                     // "uses this repository as a library"
+	RelationDeploys                     // "deploys this repository"
+	RelationOther
+)
+
+// RelationKindOf ranks a stored relation sentence of a run's repository, from the relation's
+// side. Unknown or outgoing wording ranks as RelationOther.
+func RelationKindOf(relation string) RelationKind {
+	switch {
+	case strings.Contains(relation, "calls this repository"):
+		return RelationCalls
+	case strings.Contains(relation, "uses this repository"):
+		return RelationLibrary
+	case strings.Contains(relation, "deploys this repository"):
+		return RelationDeploys
+	}
+	return RelationOther
+}
+
 // WithReads lets runs read their repository's direct neighbours (D91), as the relations package
 // works them out. It builds on this one, so it comes in from outside.
 func (s *Service) WithReads(f func(ctx context.Context, repo uuid.UUID, role string) ([]ReadRepo, error)) {
@@ -63,20 +92,14 @@ func (s *Service) AddRead(ctx context.Context, tx pgx.Tx, q *dbq.Queries, runID,
 }
 
 // RunReads lists the repositories a run may read besides its own: those that call or use its
-// repository first.
+// repository first (D91).
 func (s *Service) RunReads(ctx context.Context, runID uuid.UUID) ([]ReadRepo, error) {
 	rows, err := s.q.RunRepos(ctx, runID)
 	out := make([]ReadRepo, len(rows))
 	for i, r := range rows {
 		out[i] = ReadRepo{ID: r.RepoID, Name: r.Name, HeadSha: r.HeadSha, Relation: r.Relation}
 	}
-	caller := func(r ReadRepo) int {
-		if strings.HasPrefix(r.Relation, "calls this repository") || strings.HasPrefix(r.Relation, "uses this repository") {
-			return 0
-		}
-		return 1
-	}
-	slices.SortStableFunc(out, func(a, b ReadRepo) int { return caller(a) - caller(b) })
+	slices.SortStableFunc(out, func(a, b ReadRepo) int { return int(RelationKindOf(a.Relation)) - int(RelationKindOf(b.Relation)) })
 	return out, err
 }
 

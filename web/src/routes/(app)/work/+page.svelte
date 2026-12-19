@@ -22,6 +22,7 @@
 	import ConfirmQueue from '#lib/components/ConfirmQueue.svelte';
 	import Segmented from '#lib/components/Segmented.svelte';
 	import CappedList from '#lib/components/CappedList.svelte';
+	import QueueTable from '#lib/components/QueueTable.svelte';
 	import RepoPicker from '#lib/components/relations/RepoPicker.svelte';
 	import { buttonVariants } from '#lib/components/ui/button/index.js';
 	import SearchX from '@lucide/svelte/icons/search-x';
@@ -45,6 +46,8 @@
 	import { shortName } from '#lib/relations.js';
 	import { navCounts } from '#lib/counts.svelte.js';
 	import { formatDateTime, shortAge } from '#lib/format.js';
+	import { isWide } from '#lib/wide.js';
+	import { severityOf, verdictLabel, verdictTone } from '#lib/present.js';
 	import { cn } from '#lib/utils.js';
 
 	// Work (D101, D106): every case from its trigger to done, and everything that waits for a
@@ -247,7 +250,7 @@
 	}
 	function selectStuck(c: Case) {
 		// A narrow window has no room for the case beside the list: its page opens instead.
-		if (!wide()) {
+		if (!isWide()) {
 			void goto(caseHref(c));
 			return;
 		}
@@ -262,6 +265,14 @@
 		flat.find((p) => pickId(p) === picked) ?? flat[Math.min(lastIndex, flat.length - 1)] ?? null
 	);
 	const currentId = $derived(current ? pickId(current) : null);
+	// The decisions whose detail actually binds A and R (OutboxDetail's ack and fix, a review to
+	// post, a dependency request): the hints say only what the keys do.
+	const keysHelp = $derived(
+		!!current &&
+			(current.kind === 'dependencies' ||
+				(current.kind === 'gate' &&
+					['ack', 'fix', 'post', 'dependencies'].includes(current.gate.kind)))
+	);
 	$effect(() => {
 		const i = flat.findIndex((p) => pickId(p) === picked);
 		if (i >= 0) lastIndex = i;
@@ -291,16 +302,15 @@
 	}
 
 	const caseHref = (c: Case) => resolve('/(app)/work/cases/[id]', { id: c.id });
-	const wide = () => matchMedia('(min-width: 1024px)').matches;
 	function choose(p: Pick) {
 		// A narrow window has no room for the decision beside the queue: its case opens instead,
 		// or the page of what belongs to no case.
-		if (wide()) select(pickId(p));
+		if (isWide()) select(pickId(p));
 		else if (p.kind === 'gate') void goto(caseHref(p.c));
 		else void goto(resolve('/(app)/work/dependencies/[id]', { id: p.request.id }));
 	}
 	function chooseFinding(f: Finding) {
-		if (wide()) selectFinding(f.id);
+		if (isWide()) selectFinding(f.id);
 		else void goto(`${resolve('/(app)/knowledge/findings')}?id=${f.id}` as ResolvedPathname);
 	}
 
@@ -461,21 +471,8 @@
 			on ? 'text-primary-foreground/80' : 'text-muted-foreground'
 		);
 
-	const sevText = {
-		high: 'text-destructive',
-		medium: 'text-warning',
-		low: 'text-muted-foreground'
-	} as const;
-	const sevDot = {
-		high: 'bg-destructive',
-		medium: 'bg-attention/60',
-		low: 'bg-muted-foreground/40'
-	} as const;
-	const verdicts = {
-		approve: { label: 'Approved', tone: 'text-success' },
-		comment: { label: 'Comments', tone: '' },
-		request_changes: { label: 'Asks for changes', tone: 'text-warning' }
-	} as const;
+	const sevText = (s?: string | null) => severityOf(s).text;
+	const sevDot = (s?: string | null) => severityOf(s).dot;
 	const stateTone: Record<string, string> = {
 		you: 'text-warning',
 		active: 'text-primary',
@@ -483,8 +480,6 @@
 		done: 'text-success'
 	};
 
-	const th =
-		'border-b px-2 pt-2.5 pb-1.5 text-left text-[11px] leading-[14px] font-semibold tracking-[0.06em] text-muted-foreground uppercase first:pl-(--gx) last:pr-5 last:text-right';
 	const td =
 		'border-b border-border/60 px-2 py-2 align-middle transition-colors first:pl-(--gx) last:pr-5 last:text-right group-hover:bg-muted group-data-[sel=true]:bg-secondary';
 	const groupTitle =
@@ -500,8 +495,8 @@
 
 {#snippet severity(s: 'low' | 'medium' | 'high' | null)}
 	{#if s}
-		<span class={cn('inline-flex items-center gap-1.5 font-semibold capitalize', sevText[s])}>
-			<span class={cn('size-2 rounded-full', sevDot[s])} aria-hidden="true"></span>{s}
+		<span class={cn('inline-flex items-center gap-1.5 font-semibold capitalize', sevText(s))}>
+			<span class={cn('size-2 rounded-full', sevDot(s))} aria-hidden="true"></span>{s}
 		</span>
 	{:else}
 		<span class="text-muted-foreground" aria-label="no finding">–</span>
@@ -541,6 +536,28 @@
 <div class="fill-window">
 	<h1 class="sr-only">Work</h1>
 	<LiveBand />
+
+	{#if cases.isSuccess && all.length === 0}
+		<!-- A brand-new Zunft: where the first work comes from, in the order it can. -->
+		<div
+			class="flex flex-wrap items-center gap-x-2 gap-y-1 border-b px-(--gx) py-2.5 text-[13px] leading-5 text-muted-foreground"
+		>
+			<span class="font-medium text-foreground">Nothing here yet.</span>
+			<span>
+				1 ·
+				<a href={resolve('/(app)/settings/sources')} class="text-primary hover:underline">
+					Connect a git server or add a repository
+				</a>
+			</span>
+			<span>
+				2 · the Indexer summarises it, then the Auditor looks for what should change —
+				<a href={resolve('/(app)/knowledge')} class="text-primary hover:underline">
+					watch them on the map
+				</a>
+			</span>
+			<span>3 · what they find waits here for you, as cases.</span>
+		</div>
+	{/if}
 
 	<div
 		class="flex min-h-13 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b px-(--gx) py-2"
@@ -586,7 +603,7 @@
 							class={chip(!!severities[s])}
 							onclick={() => (severities[s] = !severities[s])}
 						>
-							<span class={cn('h-0.5 w-4 rounded', sevDot[s])} aria-hidden="true"></span>
+							<span class={cn('h-0.5 w-4 rounded', sevDot(s))} aria-hidden="true"></span>
 							{s[0].toUpperCase() + s.slice(1)}
 							<span class={chipCount(!!severities[s])}>{sevChipCounts[s]}</span>
 						</button>
@@ -631,8 +648,10 @@
 					<kbd class="kbd">J</kbd><kbd class="kbd">K</kbd>move
 				</span>
 				{#if tab === 'needs'}
-					<span class="flex items-center gap-1.5"><kbd class="kbd">A</kbd>ack</span>
-					<span class="flex items-center gap-1.5"><kbd class="kbd">R</kbd>reject</span>
+					{#if keysHelp}
+						<span class="flex items-center gap-1.5"><kbd class="kbd">A</kbd>ack</span>
+						<span class="flex items-center gap-1.5"><kbd class="kbd">R</kbd>reject</span>
+					{/if}
 					<span class="flex items-center gap-1.5"><kbd class="kbd">O</kbd>open the case</span>
 				{/if}
 			</div>
@@ -687,63 +706,51 @@
 							<span class={groupCount}>{blocking.length}</span>
 							<span class={groupNote}>A run is paused until someone decides</span>
 						</h2>
-						<CappedList
+						<QueueTable
+							heads={[
+								{ label: 'Agent', class: 'w-[9%]', srOnly: true },
+								{ label: 'Decision', class: 'w-[42%]' },
+								{ label: 'What it needs', class: 'w-[38%]' },
+								{ label: 'Waiting', class: 'w-[11%]' }
+							]}
 							items={blocking}
 							selectedIndex={blocking.findIndex((p) => pickId(p) === currentId)}
 							buttonClass="py-2 pr-5 pl-(--gx)"
 						>
 							{#snippet rows(visible)}
-								<div class="overflow-x-auto">
-									<table
-										class="w-full min-w-[35rem] table-fixed border-separate border-spacing-0 text-[13px] leading-[18px]"
+								{#each visible as p (p.gate.id)}
+									<tr
+										data-item={p.gate.id}
+										data-sel={currentId === p.gate.id}
+										class="group cursor-pointer"
+										onclick={() => choose(p)}
 									>
-										<thead>
-											<tr>
-												<th scope="col" class={cn(th, 'w-[9%]')}>
-													<span class="sr-only">Agent</span>
-												</th>
-												<th scope="col" class={cn(th, 'w-[42%]')}>Decision</th>
-												<th scope="col" class={cn(th, 'w-[38%]')}>What it needs</th>
-												<th scope="col" class={cn(th, 'w-[11%]')}>Waiting</th>
-											</tr>
-										</thead>
-										<tbody>
-											{#each visible as p (p.gate.id)}
-												<tr
-													data-item={p.gate.id}
-													data-sel={currentId === p.gate.id}
-													class="group cursor-pointer"
-													onclick={() => choose(p)}
+										<td class={td}><AgentBadge role={p.gate.role} size="sm" /></td>
+										<th scope="row" class={cn(td, 'text-left font-normal')}>
+											<button
+												type="button"
+												aria-current={currentId === p.gate.id}
+												class="block w-full text-left"
+											>
+												<span
+													class="block truncate text-sm leading-5 font-medium group-data-[sel=true]:font-semibold"
 												>
-													<td class={td}><AgentBadge role={p.gate.role} size="sm" /></td>
-													<th scope="row" class={cn(td, 'text-left font-normal')}>
-														<button
-															type="button"
-															aria-current={currentId === p.gate.id}
-															class="block w-full text-left"
-														>
-															<span
-																class="block truncate text-sm leading-5 font-medium group-data-[sel=true]:font-semibold"
-															>
-																{p.c.title}
-															</span>
-															<span class="block truncate text-xs leading-4 text-muted-foreground">
-																<span class="font-semibold text-warning">
-																	{gateLabels[p.gate.kind]}
-																</span>
-																· {p.gate.repo}
-															</span>
-														</button>
-													</th>
-													<td class={cn(td, 'truncate')}>{needsText(p) || p.gate.title}</td>
-													<td class={td}>{@render age(p.gate.createdAt)}</td>
-												</tr>
-											{/each}
-										</tbody>
-									</table>
-								</div>
+													{p.c.title}
+												</span>
+												<span class="block truncate text-xs leading-4 text-muted-foreground">
+													<span class="font-semibold text-warning">
+														{gateLabels[p.gate.kind]}
+													</span>
+													· {p.gate.repo}
+												</span>
+											</button>
+										</th>
+										<td class={cn(td, 'truncate')}>{needsText(p) || p.gate.title}</td>
+										<td class={td}>{@render age(p.gate.createdAt)}</td>
+									</tr>
+								{/each}
 							{/snippet}
-						</CappedList>
+						</QueueTable>
 					{/if}
 
 					{#if ready.length}
@@ -752,90 +759,78 @@
 							<span class={groupCount}>{ready.length}</span>
 							<span class={groupNote}>Finished work that leaves Zunft with your ack</span>
 						</h2>
-						<CappedList
+						<QueueTable
+							heads={[
+								{ label: 'Agent', class: 'w-[9%]', srOnly: true },
+								{ label: 'Decision', class: 'w-[40%]' },
+								{ label: 'Severity', class: 'w-[13%]' },
+								{ label: 'Change', class: 'w-[13%]' },
+								{ label: 'QA', class: 'w-[14%]' },
+								{ label: 'Waiting', class: 'w-[11%]' }
+							]}
 							items={ready}
 							selectedIndex={ready.findIndex((p) => pickId(p) === currentId)}
 							buttonClass="py-2 pr-5 pl-(--gx)"
 						>
 							{#snippet rows(visible)}
-								<div class="overflow-x-auto">
-									<table
-										class="w-full min-w-[35rem] table-fixed border-separate border-spacing-0 text-[13px] leading-[18px]"
+								{#each visible as p (p.gate.id)}
+									<tr
+										data-item={p.gate.id}
+										data-sel={currentId === p.gate.id}
+										class="group cursor-pointer"
+										onclick={() => choose(p)}
 									>
-										<thead>
-											<tr>
-												<th scope="col" class={cn(th, 'w-[9%]')}>
-													<span class="sr-only">Agent</span>
-												</th>
-												<th scope="col" class={cn(th, 'w-[40%]')}>Decision</th>
-												<th scope="col" class={cn(th, 'w-[13%]')}>Severity</th>
-												<th scope="col" class={cn(th, 'w-[13%]')}>Change</th>
-												<th scope="col" class={cn(th, 'w-[14%]')}>QA</th>
-												<th scope="col" class={cn(th, 'w-[11%]')}>Waiting</th>
-											</tr>
-										</thead>
-										<tbody>
-											{#each visible as p (p.gate.id)}
-												<tr
-													data-item={p.gate.id}
-													data-sel={currentId === p.gate.id}
-													class="group cursor-pointer"
-													onclick={() => choose(p)}
+										<td class={td}><AgentBadge role={p.gate.role} size="sm" /></td>
+										<th scope="row" class={cn(td, 'text-left font-normal')}>
+											<button
+												type="button"
+												aria-current={currentId === p.gate.id}
+												class="block w-full text-left"
+											>
+												<span
+													class="block truncate text-sm leading-5 font-medium group-data-[sel=true]:font-semibold"
 												>
-													<td class={td}><AgentBadge role={p.gate.role} size="sm" /></td>
-													<th scope="row" class={cn(td, 'text-left font-normal')}>
-														<button
-															type="button"
-															aria-current={currentId === p.gate.id}
-															class="block w-full text-left"
-														>
-															<span
-																class="block truncate text-sm leading-5 font-medium group-data-[sel=true]:font-semibold"
-															>
-																{p.c.title}
-															</span>
-															<span class="block truncate text-xs leading-4 text-muted-foreground">
-																{gateLabels[p.gate.kind]} · {p.gate.repo}
-															</span>
-														</button>
-													</th>
-													<td class={td}>{@render severity(p.facts.severity)}</td>
-													<td class={td}>
-														{#if p.facts.comments !== null}
-															<span class="text-xs">
-																{p.facts.comments}
-																{p.facts.comments === 1 ? 'comment' : 'comments'}
-															</span>
-														{:else if p.facts.files}
-															<span class="inline-flex gap-1.5 font-mono text-xs">
-																<span class="text-success">+{p.facts.added}</span>
-																<span class="text-destructive">−{p.facts.deleted}</span>
-															</span>
-														{:else}
-															<span class="text-muted-foreground">–</span>
-														{/if}
-													</td>
-													<td
-														class={cn(
-															td,
-															'truncate font-medium',
-															p.facts.verdict && verdicts[p.facts.verdict].tone
-														)}
-													>
-														{#if p.facts.verdict}
-															{verdicts[p.facts.verdict].label}
-														{:else}
-															<span class="font-normal text-muted-foreground">–</span>
-														{/if}
-													</td>
-													<td class={td}>{@render age(p.gate.createdAt)}</td>
-												</tr>
-											{/each}
-										</tbody>
-									</table>
-								</div>
+													{p.c.title}
+												</span>
+												<span class="block truncate text-xs leading-4 text-muted-foreground">
+													{gateLabels[p.gate.kind]} · {p.gate.repo}
+												</span>
+											</button>
+										</th>
+										<td class={td}>{@render severity(p.facts.severity)}</td>
+										<td class={td}>
+											{#if p.facts.comments !== null}
+												<span class="text-xs">
+													{p.facts.comments}
+													{p.facts.comments === 1 ? 'comment' : 'comments'}
+												</span>
+											{:else if p.facts.files}
+												<span class="inline-flex gap-1.5 font-mono text-xs">
+													<span class="text-success">+{p.facts.added}</span>
+													<span class="text-destructive">−{p.facts.deleted}</span>
+												</span>
+											{:else}
+												<span class="text-muted-foreground">–</span>
+											{/if}
+										</td>
+										<td
+											class={cn(
+												td,
+												'truncate font-medium',
+												p.facts.verdict && verdictTone[p.facts.verdict]
+											)}
+										>
+											{#if p.facts.verdict}
+												{verdictLabel[p.facts.verdict]}
+											{:else}
+												<span class="font-normal text-muted-foreground">–</span>
+											{/if}
+										</td>
+										<td class={td}>{@render age(p.gate.createdAt)}</td>
+									</tr>
+								{/each}
 							{/snippet}
-						</CappedList>
+						</QueueTable>
 					{/if}
 
 					{#if looseDependencies.length}
@@ -979,64 +974,52 @@
 						<span class={groupCount}>{stuck.length}</span>
 						<span class={groupNote}>Run it again, add a task or close the case</span>
 					</h2>
-					<CappedList
+					<QueueTable
+						heads={[
+							{ label: 'Agent', class: 'w-[9%]', srOnly: true },
+							{ label: 'Case', class: 'w-[62%]' },
+							{ label: 'Stuck in', class: 'w-[18%]' },
+							{ label: 'Since', class: 'w-[11%]' }
+						]}
 						items={stuck}
 						selectedIndex={stuck.indexOf(stuckCase)}
 						buttonClass="py-2 pr-5 pl-(--gx)"
 					>
 						{#snippet rows(visible)}
-							<div class="overflow-x-auto">
-								<table
-									class="w-full min-w-[35rem] table-fixed border-separate border-spacing-0 text-[13px] leading-[18px]"
+							{#each visible as c (c.id)}
+								{@const where = c.stages.find((s) => s.state === 'failed')}
+								<tr
+									data-item={c.id}
+									data-sel={stuckCase?.id === c.id}
+									class="group cursor-pointer"
+									onclick={() => selectStuck(c)}
 								>
-									<thead>
-										<tr>
-											<th scope="col" class={cn(th, 'w-[9%]')}>
-												<span class="sr-only">Agent</span>
-											</th>
-											<th scope="col" class={cn(th, 'w-[62%]')}>Case</th>
-											<th scope="col" class={cn(th, 'w-[18%]')}>Stuck in</th>
-											<th scope="col" class={cn(th, 'w-[11%]')}>Since</th>
-										</tr>
-									</thead>
-									<tbody>
-										{#each visible as c (c.id)}
-											{@const where = c.stages.find((s) => s.state === 'failed')}
-											<tr
-												data-item={c.id}
-												data-sel={stuckCase?.id === c.id}
-												class="group cursor-pointer"
-												onclick={() => selectStuck(c)}
+									<td class={td}>
+										<StageMark role={where?.role ?? 'github'} />
+									</td>
+									<th scope="row" class={cn(td, 'text-left font-normal')}>
+										<button
+											type="button"
+											aria-current={stuckCase?.id === c.id}
+											class="block w-full text-left"
+										>
+											<span
+												class="block truncate text-sm leading-5 font-medium group-data-[sel=true]:font-semibold"
 											>
-												<td class={td}>
-													<StageMark role={where?.role ?? 'github'} />
-												</td>
-												<th scope="row" class={cn(td, 'text-left font-normal')}>
-													<button
-														type="button"
-														aria-current={stuckCase?.id === c.id}
-														class="block w-full text-left"
-													>
-														<span
-															class="block truncate text-sm leading-5 font-medium group-data-[sel=true]:font-semibold"
-														>
-															{c.title}
-														</span>
-														<span class="block truncate text-xs leading-4 text-muted-foreground">
-															<span class="font-semibold text-destructive">{c.summary}</span>
-															· {c.repos.map(shortName).join(', ') || 'no repository yet'}
-														</span>
-													</button>
-												</th>
-												<td class={td}>{where?.label ?? '–'}</td>
-												<td class={td}>{@render age(c.updatedAt)}</td>
-											</tr>
-										{/each}
-									</tbody>
-								</table>
-							</div>
+												{c.title}
+											</span>
+											<span class="block truncate text-xs leading-4 text-muted-foreground">
+												<span class="font-semibold text-destructive">{c.summary}</span>
+												· {c.repos.map(shortName).join(', ') || 'no repository yet'}
+											</span>
+										</button>
+									</th>
+									<td class={td}>{where?.label ?? '–'}</td>
+									<td class={td}>{@render age(c.updatedAt)}</td>
+								</tr>
+							{/each}
 						{/snippet}
-					</CappedList>
+					</QueueTable>
 				</nav>
 
 				<section
@@ -1256,43 +1239,36 @@
 					<p class="px-(--gx) py-6 text-sm text-muted-foreground">Nothing ended this week yet.</p>
 				{/if}
 			{:else}
-				<CappedList items={ended} buttonClass="py-2 pr-5 pl-(--gx)">
+				<QueueTable
+					heads={[
+						{ label: 'Case', class: 'w-[52%] pt-4' },
+						{ label: 'Stages', class: 'w-[16%] pt-4' },
+						{ label: 'How it ended', class: 'w-[20%] pt-4' },
+						{ label: 'Ended', class: 'w-[12%] pt-4' }
+					]}
+					items={ended}
+					buttonClass="py-2 pr-5 pl-(--gx)"
+				>
 					{#snippet rows(visible)}
-						<div class="overflow-x-auto">
-							<table
-								class="w-full min-w-[44rem] table-fixed border-separate border-spacing-0 text-[13px] leading-[18px]"
-							>
-								<thead>
-									<tr>
-										<th scope="col" class={cn(th, 'w-[52%] pt-4')}>Case</th>
-										<th scope="col" class={cn(th, 'w-[16%] pt-4')}>Stages</th>
-										<th scope="col" class={cn(th, 'w-[20%] pt-4')}>How it ended</th>
-										<th scope="col" class={cn(th, 'w-[12%] pt-4')}>Ended</th>
-									</tr>
-								</thead>
-								<tbody>
-									{#each visible as c (c.id)}
-										<tr class="group cursor-pointer" onclick={() => goto(caseHref(c))}>
-											<th scope="row" class={cn(td, 'text-left font-normal')}>
-												<a href={caseHref(c)} class="block">
-													<span class="block truncate text-sm leading-5 font-medium">
-														{c.title}
-													</span>
-													<span class="block truncate text-xs leading-4 text-muted-foreground">
-														{c.repos.join(', ') || 'no repository yet'} · {caseOrigin(c)}
-													</span>
-												</a>
-											</th>
-											<td class={td}><StageStrip stages={c.stages} /></td>
-											<td class={cn(td, 'truncate')}>{c.summary}</td>
-											<td class={td}>{@render age(c.endedAt ?? c.updatedAt)}</td>
-										</tr>
-									{/each}
-								</tbody>
-							</table>
-						</div>
+						{#each visible as c (c.id)}
+							<tr class="group cursor-pointer" onclick={() => goto(caseHref(c))}>
+								<th scope="row" class={cn(td, 'text-left font-normal')}>
+									<a href={caseHref(c)} class="block">
+										<span class="block truncate text-sm leading-5 font-medium">
+											{c.title}
+										</span>
+										<span class="block truncate text-xs leading-4 text-muted-foreground">
+											{c.repos.join(', ') || 'no repository yet'} · {caseOrigin(c)}
+										</span>
+									</a>
+								</th>
+								<td class={td}><StageStrip stages={c.stages} /></td>
+								<td class={cn(td, 'truncate')}>{c.summary}</td>
+								<td class={td}>{@render age(c.endedAt ?? c.updatedAt)}</td>
+							</tr>
+						{/each}
 					{/snippet}
-				</CappedList>
+				</QueueTable>
 			{/if}
 		</div>
 	{/if}

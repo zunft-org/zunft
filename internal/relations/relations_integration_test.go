@@ -202,7 +202,7 @@ func TestRelations(t *testing.T) {
 		names = append(names, name[r.ID]+" "+r.Relation)
 	}
 	if err != nil || !slices.Equal(names, []string{
-		"web calls this repository; deploys payments/payments-deploy, which deploys this repository", "ledger this repository calls it", "deploy deploys this repository", "lib this repository uses it as a library",
+		"web calls this repository; deploys payments/payments-deploy, which deploys this repository", "deploy deploys this repository", "ledger this repository calls it", "lib this repository uses it as a library",
 	}) {
 		t.Errorf("reads: %v, %v", names, err)
 	}

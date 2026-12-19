@@ -20,6 +20,7 @@ import (
 	"zunft/internal/gitx"
 	"zunft/internal/repocache"
 	"zunft/internal/runs"
+	"zunft/internal/xtext"
 )
 
 // MaxDiff is how much of the diff is kept for the UI.
@@ -79,7 +80,7 @@ func (c *Checker) Check(ctx context.Context, r runs.Repo, cs engineer.ChangeSet,
 	base := cs.BaseSHA
 	if _, err := gitx.Git(ctx, repo, "", "cat-file", "-e", base+"^{commit}"); err != nil {
 		if _, err := gitx.Git(ctx, repo, header, "fetch", "--quiet", "origin", base); err != nil {
-			add("Starts from the run's commit", false, fmt.Sprintf("The commit the run started from, %s, isn't in the repository.", short(base)))
+			add("Starts from the run's commit", false, fmt.Sprintf("The commit the run started from, %s, isn't in the repository.", xtext.Short(base, 8)))
 			return res, nil
 		}
 	}
@@ -93,7 +94,7 @@ func (c *Checker) Check(ctx context.Context, r runs.Repo, cs engineer.ChangeSet,
 	refs := strings.Split(strings.TrimSpace(heads), "\n")
 	want := cs.HeadSHA + " refs/heads/" + cs.Branch
 	if len(refs) != 1 || refs[0] != want || !strings.HasPrefix(cs.Branch, "zunft/") {
-		add("One zunft/ branch", false, fmt.Sprintf("Expected only %s at %s; the bundle has: %s.", cs.Branch, short(cs.HeadSHA), strings.Join(refs, ", ")))
+		add("One zunft/ branch", false, fmt.Sprintf("Expected only %s at %s; the bundle has: %s.", cs.Branch, xtext.Short(cs.HeadSHA, 8), strings.Join(refs, ", ")))
 		return res, nil
 	}
 	add("One zunft/ branch", true, cs.Branch)
@@ -107,7 +108,7 @@ func (c *Checker) Check(ctx context.Context, r runs.Repo, cs engineer.ChangeSet,
 		return res, err
 	}
 	if _, err := gitx.Git(ctx, repo, "", "merge-base", "--is-ancestor", base, cs.HeadSHA); err != nil {
-		add("Starts from the run's commit", false, fmt.Sprintf("%s doesn't build on %s, the commit the run started from.", cs.Branch, short(base)))
+		add("Starts from the run's commit", false, fmt.Sprintf("%s doesn't build on %s, the commit the run started from.", cs.Branch, xtext.Short(base, 8)))
 		return res, nil
 	}
 	count, err := gitx.Git(ctx, repo, "", "rev-list", "--count", base+".."+cs.HeadSHA)
@@ -118,7 +119,7 @@ func (c *Checker) Check(ctx context.Context, r runs.Repo, cs engineer.ChangeSet,
 	if count == "1" {
 		commits = "commit"
 	}
-	add("Starts from the run's commit", true, fmt.Sprintf("%s %s on top of %s.", count, commits, short(base)))
+	add("Starts from the run's commit", true, fmt.Sprintf("%s %s on top of %s.", count, commits, xtext.Short(base, 8)))
 
 	// What changed. Blobs the partial clone lacks come from the remote.
 	numstat, err := gitx.Output(ctx, repo, header, "diff", "--numstat", "--no-renames", base, cs.HeadSHA)
@@ -193,11 +194,4 @@ func parseNumstat(s string) []engineer.File {
 		files = append(files, engineer.File{Path: f[2], Added: added, Deleted: deleted})
 	}
 	return files
-}
-
-func short(sha string) string {
-	if len(sha) > 8 {
-		return sha[:8]
-	}
-	return sha
 }

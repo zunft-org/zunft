@@ -15,6 +15,7 @@ import (
 	"zunft/internal/db/dbq"
 	"zunft/internal/enum"
 	"zunft/internal/runs"
+	"zunft/internal/xtext"
 )
 
 // CI on Zunft's own pull requests (step 5b): what the checks said at a commit, and the
@@ -202,7 +203,7 @@ func (s *Service) StartChecksFix(ctx context.Context, checksID uuid.UUID) (*runs
 // checksBriefing is the briefing's part about failed checks, for a follow-up fix's run.
 func checksBriefing(c runs.Checks, pr dbq.PullRequest) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Pull request #%d, at %s:\n", pr.Number, short(c.HeadSHA))
+	fmt.Fprintf(&b, "Pull request #%d, at %s:\n", pr.Number, xtext.Short(c.HeadSHA, 8))
 	for _, f := range c.Failures {
 		fmt.Fprintf(&b, "\n### %s (%s)\n", f.Name, f.Conclusion)
 		if f.Summary != "" {
@@ -216,13 +217,6 @@ func checksBriefing(c runs.Checks, pr dbq.PullRequest) string {
 		}
 	}
 	return strings.TrimRight(b.String(), "\n")
-}
-
-func short(sha string) string {
-	if len(sha) > 8 {
-		return sha[:8]
-	}
-	return sha
 }
 
 // pullChecks is the pull request's latest checks, for the ticket's page.

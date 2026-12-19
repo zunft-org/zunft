@@ -16,11 +16,13 @@
 	import {
 		busySummary,
 		catalogReposQuery,
-		findingsQuery,
+		repoFindingsQuery,
 		reposQuery,
 		sourcesQuery
 	} from '#lib/queries.js';
+	import { severityOf } from '#lib/present.js';
 	import { timeAgo } from '#lib/format.js';
+	import { cn } from '#lib/utils.js';
 
 	// One repository: where it comes from, and Zunft's summary of it (D77), written by an Indexer
 	// run at a commit of its default branch.
@@ -36,17 +38,13 @@
 	// Where it runs and what's open, from the catalog and the findings.
 	const catalog = createQuery(() => catalogReposQuery());
 	const entry = $derived(catalog.data?.find((r) => r.id === id) ?? null);
-	const allFindings = createQuery(() => findingsQuery());
+	const allFindings = createQuery(() => ({
+		...repoFindingsQuery(repo?.name ?? ''),
+		enabled: !!repo?.name
+	}));
 	const open = $derived(
-		(allFindings.data ?? []).filter(
-			(f) => f.repo === repo?.name && (f.status === 'new' || f.status === 'acknowledged')
-		)
+		(allFindings.data ?? []).filter((f) => f.status === 'new' || f.status === 'acknowledged')
 	);
-	const dot: Record<string, string> = {
-		high: 'bg-destructive',
-		medium: 'bg-warning',
-		low: 'bg-muted-foreground/50'
-	};
 	const summary = createQuery(() => ({
 		queryKey: ['repo-summary', id],
 		queryFn: () => unwrap(api.GET('/api/repos/{id}/summary', { params: { path: { id } } })),
@@ -362,7 +360,7 @@
 					{#each open.slice(0, 8) as f (f.id)}
 						<div class="flex items-start gap-2">
 							<span
-								class="mt-1.5 size-2 shrink-0 rounded-full {dot[f.severity]}"
+								class={cn('mt-1.5 size-2 shrink-0 rounded-full', severityOf(f.severity).dot)}
 								aria-label={f.severity}
 							></span>
 							<span>{f.title}</span>

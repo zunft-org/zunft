@@ -11,13 +11,9 @@ import (
 	"slices"
 	"strings"
 
-	"zunft/internal/quote"
 	"zunft/internal/repocache"
 	"zunft/internal/runs"
 )
-
-// The most of a file Zunft reads to find a quote in it.
-const maxFile = 2 << 20
 
 type Recorder struct {
 	Designs *Service
@@ -57,9 +53,9 @@ func (r *Recorder) Record(ctx context.Context, run runs.Run) error {
 		if l, ok := c.files[path]; ok {
 			return l
 		}
-		var l []string
-		if b, err := repocache.ReadFile(ctx, c.dir, c.commit, path, maxFile); err == nil {
-			l = strings.Split(string(b), "\n")
+		l, err := repocache.Lines(ctx, c.dir, c.commit, path)
+		if err != nil {
+			l = nil
 		}
 		c.files[path] = l
 		return l
@@ -72,8 +68,8 @@ func (r *Recorder) Record(ctx context.Context, run runs.Run) error {
 			found := false
 			for _, at := range places(e.Repo, e.Path, names) {
 				ls := lines(at.repo, at.path)
-				if n := quote.Locate(ls, e.Line, e.Quote); n > 0 {
-					found, e.Repo, e.Path, e.Line, e.Excerpt = true, at.repo, at.path, n, excerpt(ls[n-1])
+				if n, ex := repocache.FindQuote(ls, e.Line, e.Quote); n > 0 {
+					found, e.Repo, e.Path, e.Line, e.Excerpt = true, at.repo, at.path, n, ex
 					break
 				}
 			}
@@ -104,12 +100,4 @@ func places(repo, path string, repos []string) []place {
 		}
 	}
 	return out
-}
-
-func excerpt(line string) string {
-	line = strings.TrimSpace(line)
-	if r := []rune(line); len(r) > 300 {
-		return string(r[:300]) + "…"
-	}
-	return line
 }

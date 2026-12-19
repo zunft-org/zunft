@@ -16,7 +16,10 @@ import (
 
 	"zunft/internal/core"
 	"zunft/internal/db/dbq"
+	"zunft/internal/findings"
 	"zunft/internal/runs"
+	"zunft/internal/runslots"
+	"zunft/internal/xtext"
 )
 
 // The Auditor (D81) reads a repository at a commit of its default branch and reports what's
@@ -312,66 +315,69 @@ func (s *Service) StartAudits(ctx context.Context, l AuditLimits) (int, error) {
 }
 
 func (s *Service) fillAuditSlots(ctx context.Context, tx pgx.Tx, q *dbq.Queries, l *AuditLimits) (int, error) {
-	running, err := q.RunningRepoAudits(ctx)
-	if err != nil {
-		return 0, err
-	}
-	slots := s.auditParallel() - int(running)
-	if slots <= 0 {
-		return 0, nil
-	}
-	queued, err := q.QueuedRepoAudits(ctx, int32(slots))
-	if err != nil {
-		return 0, err
-	}
-	started := 0
-	for _, a := range queued {
-		r, err := q.GetRepo(ctx, a.RepoID)
-		if err != nil {
-			return started, err
-		}
-		if r.ArchivedAt != nil {
-			if err := q.FailQueuedRepoAudit(ctx, dbq.FailQueuedRepoAuditParams{ID: a.ID, Error: "The repository was archived before the audit started."}); err != nil {
-				return started, err
+	return runslots.Fill(ctx, s.auditParallel(), nil,
+		func(ctx context.Context) (int, error) {
+			n, err := q.RunningRepoAudits(ctx)
+			return int(n), err
+		},
+		func(ctx context.Context, slots int) (int, error) {
+			queued, err := q.QueuedRepoAudits(ctx, int32(slots))
+			if err != nil {
+				return 0, err
 			}
-			continue
-		}
-		run, err := s.startAuditor(ctx, tx, q, r, a.RequestedBy)
-		if err != nil {
-			return started, err
-		}
-		if err := q.StartQueuedRepoAudit(ctx, dbq.StartQueuedRepoAuditParams{ID: a.ID, CommitSha: r.HeadSha, RunID: &run.ID}); err != nil {
-			return started, err
-		}
-		started++
-	}
-	if l == nil || started >= slots {
-		return started, nil
-	}
-	repos, err := q.ReposToAudit(ctx, dbq.ReposToAuditParams{
-		Refresh: dbq.Interval(l.Refresh), RetryAfter: dbq.Interval(l.Retry.After), Retries: int32(max(l.Retry.Times, 0)),
-		// A repository's first audit waits for its first summary, where the Indexer writes any.
-		AwaitSummary: s.runs.RoleOn(runs.RoleIndexer),
-		MaxRows:      int32(slots - started),
-	})
-	if err != nil {
-		return started, err
-	}
-	for _, r := range repos {
-		a, err := q.InsertRepoAudit(ctx, dbq.InsertRepoAuditParams{RepoID: r.ID, CommitSha: r.HeadSha})
-		if err != nil {
-			return started, err
-		}
-		run, err := s.startAuditor(ctx, tx, q, r, nil)
-		if err != nil {
-			return started, err
-		}
-		if err := q.SetRepoAuditRun(ctx, dbq.SetRepoAuditRunParams{ID: a.ID, RunID: &run.ID}); err != nil {
-			return started, err
-		}
-		started++
-	}
-	return started, nil
+			started := 0
+			for _, a := range queued {
+				r, err := q.GetRepo(ctx, a.RepoID)
+				if err != nil {
+					return started, err
+				}
+				if r.ArchivedAt != nil {
+					if err := q.FailQueuedRepoAudit(ctx, dbq.FailQueuedRepoAuditParams{ID: a.ID, Error: "The repository was archived before the audit started."}); err != nil {
+						return started, err
+					}
+					continue
+				}
+				run, err := s.startAuditor(ctx, tx, q, r, a.RequestedBy)
+				if err != nil {
+					return started, err
+				}
+				if err := q.StartQueuedRepoAudit(ctx, dbq.StartQueuedRepoAuditParams{ID: a.ID, CommitSha: r.HeadSha, RunID: &run.ID}); err != nil {
+					return started, err
+				}
+				started++
+			}
+			return started, nil
+		},
+		func(ctx context.Context, slots int) (int, error) {
+			if l == nil {
+				return 0, nil // "Audit now": only the queued one starts
+			}
+			repos, err := q.ReposToAudit(ctx, dbq.ReposToAuditParams{
+				Refresh: dbq.Interval(l.Refresh), RetryAfter: dbq.Interval(l.Retry.After), Retries: int32(max(l.Retry.Times, 0)),
+				// A repository's first audit waits for its first summary, where the Indexer writes any.
+				AwaitSummary: s.runs.RoleOn(runs.RoleIndexer),
+				MaxRows:      int32(slots),
+			})
+			if err != nil {
+				return 0, err
+			}
+			started := 0
+			for _, r := range repos {
+				a, err := q.InsertRepoAudit(ctx, dbq.InsertRepoAuditParams{RepoID: r.ID, CommitSha: r.HeadSha})
+				if err != nil {
+					return started, err
+				}
+				run, err := s.startAuditor(ctx, tx, q, r, nil)
+				if err != nil {
+					return started, err
+				}
+				if err := q.SetRepoAuditRun(ctx, dbq.SetRepoAuditRunParams{ID: a.ID, RunID: &run.ID}); err != nil {
+					return started, err
+				}
+				started++
+			}
+			return started, nil
+		})
 }
 
 // AuditNow queues an audit of a repository's default branch first in line: it starts at once if
@@ -400,7 +406,7 @@ func (s *Service) AuditNow(ctx context.Context, by core.User, repoID uuid.UUID) 
 			return err
 		}
 		if len(rows) > 0 && (rows[0].Status == "running" || rows[0].Status == "queued") {
-			return core.Invalid("An audit of this repository is " + map[string]string{"running": "running", "queued": "queued"}[rows[0].Status] + ".")
+			return core.Invalid("An audit of this repository is " + string(rows[0].Status) + ".")
 		}
 		a, err := q.InsertQueuedRepoAudit(ctx, dbq.InsertQueuedRepoAuditParams{RepoID: r.ID, CommitSha: r.HeadSha, RequestedBy: &by.ID})
 		if err != nil {
@@ -424,15 +430,11 @@ func (s *Service) AuditNow(ctx context.Context, by core.User, repoID uuid.UUID) 
 
 // startAuditor creates and enqueues an Auditor run of the repository's default branch.
 func (s *Service) startAuditor(ctx context.Context, tx pgx.Tx, q *dbq.Queries, r dbq.Repo, by *uuid.UUID) (runs.Run, error) {
-	run, err := s.runs.Queue(ctx, tx, q, runs.NewRun{Kind: runs.KindAudit, Repo: r.ID, By: by})
-	if err != nil {
-		return runs.Run{}, err
-	}
-	detail := map[string]any{"role": runs.RoleAuditor, "repo": r.Name, "commit": r.HeadSha}
+	extra := map[string]any{"role": runs.RoleAuditor, "repo": r.Name, "commit": r.HeadSha}
 	if by != nil {
-		detail["requestedBy"] = by.String()
+		extra["requestedBy"] = by.String()
 	}
-	return run, core.WriteAudit(ctx, q, auditorActor, "run.start", run.ID.String(), detail)
+	return s.runs.QueueTracked(ctx, tx, q, auditorActor, runs.NewRun{Kind: runs.KindAudit, Repo: r.ID, By: by}, extra)
 }
 
 // auditChange is the commit an Auditor run audits.
@@ -445,7 +447,7 @@ func (s *Service) auditChange(ctx context.Context, run runs.Run, _ runs.Repo) (s
 // the repository's neighbours (D88).
 func (s *Service) briefAudit(ctx context.Context, _ runs.Run, repo runs.Repo, b *runs.Draft) (err error) {
 	b.Title = "Audit of " + repo.Name
-	b.Vars["Commit"], b.Vars["DefaultBranch"] = b.Base, repo.DefaultBranch
+	xtext.SetCommonBriefVars(b, b.Base, repo.DefaultBranch, "")
 	if b.Vars["Findings"], err = s.openFindingsFor(ctx, repo.ID); err != nil {
 		return err
 	}
@@ -473,20 +475,15 @@ func (s *Service) dismissedFindingsFor(ctx context.Context, repoID uuid.UUID) (s
 	}
 	var b strings.Builder
 	for _, f := range rows {
-		var ev []struct {
-			Path string `json:"path"`
-			Line int    `json:"line"`
-		}
+		var ev []findings.Evidence
 		_ = json.Unmarshal(f.Evidence, &ev)
 		where := ""
 		if len(ev) > 0 && ev[0].Path != "" {
 			where = fmt.Sprintf(" (%s:%d)", ev[0].Path, ev[0].Line)
 		}
 		reason := strings.Join(strings.Fields(f.Reason), " ")
-		if r := []rune(reason); len(r) > 300 {
-			reason = string(r[:300]) + "…"
-		}
-		fmt.Fprintf(&b, "- [%s, %s] %s%s. Dismissed: %s\n", f.Severity, strings.TrimPrefix(f.Detector, "auditor:"), strings.TrimRight(f.Title, ". "), where, reason)
+		reason = xtext.Clip(reason, 300)
+		fmt.Fprintf(&b, "- [%s, %s] %s%s. Dismissed: %s\n", f.Severity, findings.Category(f.Detector), strings.TrimRight(f.Title, ". "), where, reason)
 	}
 	return strings.TrimRight(b.String(), "\n"), nil
 }
@@ -499,16 +496,13 @@ func (s *Service) openFindingsFor(ctx context.Context, repoID uuid.UUID) (string
 	}
 	var b strings.Builder
 	for _, f := range open {
-		var ev []struct {
-			Path string `json:"path"`
-			Line int    `json:"line"`
-		}
+		var ev []findings.Evidence
 		_ = json.Unmarshal(f.Evidence, &ev)
 		where := ""
 		if len(ev) > 0 && ev[0].Path != "" {
 			where = fmt.Sprintf(" (%s:%d)", ev[0].Path, ev[0].Line)
 		}
-		fmt.Fprintf(&b, "- %s [%s, %s] %s%s\n", f.ID.String()[:8], f.Severity, strings.TrimPrefix(f.Detector, "auditor:"), f.Title, where)
+		fmt.Fprintf(&b, "- %s [%s, %s] %s%s\n", f.ID.String()[:8], f.Severity, findings.Category(f.Detector), f.Title, where)
 	}
 	return strings.TrimRight(b.String(), "\n"), nil
 }

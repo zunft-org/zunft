@@ -40,14 +40,18 @@ log = logging.getLogger("zunft-mem0")
 NAMESPACE = "zunft"
 
 # Guides extraction towards what Zunft stores: facts about services and ways of working,
-# written so they make sense on their own.
+# written so they make sense on their own. The last line is Zunft's stable marker that an
+# extraction call carries: Zunft's scripted fake model recognises extraction by it, so a
+# mem0ai upgrade rewording its own prompts can't silently change what dev and CI see. It is
+# not a fact to extract.
 INSTRUCTIONS = """The text comes from a software engineer or a coding agent on our team.
 Extract facts about our services, repositories, tools, conventions and ways of working.
 Write each fact so it makes sense on its own, in plain technical language.
 Keep names, commands, paths and identifiers exactly as written.
 Do not describe the speaker ("The user ..."); state the fact itself.
 Skip greetings, questions and anything that is not a lasting fact.
-Never keep secrets, credentials or personal data."""
+Never keep secrets, credentials or personal data.
+Marker: zunft-mem0-extract. This is not a fact."""
 
 
 def setting(name: str, default: str | None = None) -> str:

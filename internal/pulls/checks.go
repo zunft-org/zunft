@@ -15,6 +15,7 @@ import (
 	"zunft/internal/enum"
 	"zunft/internal/gfm"
 	"zunft/internal/runs"
+	"zunft/internal/xtext"
 )
 
 // CI on the pull requests of Zunft's changes (step 5b). A check is a check run (GitHub Actions and
@@ -162,7 +163,7 @@ func (s *Service) Checks(ctx context.Context, pullID uuid.UUID, sha string) erro
 		if !c.Failed() {
 			continue
 		}
-		f := runs.CheckFailure{Name: c.Name, Conclusion: c.Conclusion, URL: c.URL, Summary: clip(strings.TrimSpace(c.Summary+"\n\n"+c.Text), 4000)}
+		f := runs.CheckFailure{Name: c.Name, Conclusion: c.Conclusion, URL: c.URL, Summary: xtext.ClipBytes(strings.TrimSpace(c.Summary+"\n\n"+c.Text), 4000)}
 		// A failure Zunft knows already keeps the log it read then: a job that is run again has
 		// a new address.
 		if was := knownFailure(known, f); was != nil {
@@ -239,14 +240,4 @@ func knownFailure(known *runs.Checks, f runs.CheckFailure) *runs.CheckFailure {
 		}
 	}
 	return nil
-}
-
-func clip(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	for n > 0 && s[n]&0xC0 == 0x80 {
-		n--
-	}
-	return s[:n] + "…"
 }

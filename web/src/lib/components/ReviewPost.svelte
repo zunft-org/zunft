@@ -18,6 +18,7 @@
 		type ReviewComment
 	} from '#lib/api/client.js';
 	import { outboxReviewQuery } from '#lib/queries.js';
+	import { verdictChoices } from '#lib/present.js';
 	import { ackOutbox, rejectOutbox } from '#lib/outbox.js';
 
 	// QA's review of a person's pull request, waiting to be posted on GitHub (step 5b). The
@@ -96,11 +97,6 @@
 		busy = false;
 	}
 
-	const verdicts: { value: Review['verdict']; label: string }[] = [
-		{ value: 'approve', label: 'Looks good' },
-		{ value: 'comment', label: 'Comments' },
-		{ value: 'request_changes', label: 'Changes suggested' }
-	];
 	const severities = ['blocker', 'major', 'minor', 'nit'];
 	const field =
 		'h-9 rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50';
@@ -114,7 +110,7 @@
 		if (e.key === 'a' && !editing && !!review) {
 			e.preventDefault();
 			void ack();
-		} else if (e.key === 'r' && true) {
+		} else if (e.key === 'r') {
 			e.preventDefault();
 			rejecting = true;
 			queueMicrotask(() => reasonInput?.focus());
@@ -155,7 +151,7 @@
 		<form class="flex flex-col gap-4" onsubmit={save}>
 			<fieldset class="flex flex-wrap gap-1.5">
 				<legend class="mb-1.5 text-sm font-medium">Verdict, in the review's text</legend>
-				{#each verdicts as v (v.value)}
+				{#each verdictChoices as v (v.value)}
 					<label
 						class="flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-sm has-checked:border-primary has-checked:text-primary"
 					>

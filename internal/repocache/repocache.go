@@ -94,14 +94,48 @@ func (c *Cache) Sync(ctx context.Context, r Repo) (string, error) {
 			return "", err
 		}
 	}
-	head, err := gitx.Git(ctx, dir, "", "rev-parse", "--verify", "refs/heads/"+r.DefaultBranch+"^{commit}")
+	branch, err := c.defaultBranch(ctx, r, dir)
 	if err != nil {
-		return "", fmt.Errorf("default branch %s: %w", r.DefaultBranch, err)
+		return "", err
+	}
+	head, err := gitx.Git(ctx, dir, "", "rev-parse", "--verify", "refs/heads/"+branch+"^{commit}")
+	if err != nil {
+		return "", fmt.Errorf("default branch %s: %w", branch, err)
 	}
 	c.mu.Lock()
 	c.synced[r.ID] = time.Now()
 	c.mu.Unlock()
 	return head, nil
+}
+
+// defaultBranch is the repository's default branch to fetch and read: the stored one, or —
+// where no server ever said (a new repository without commits reported a default of its own
+// only later) — what the clone's HEAD names, `git symbolic-ref HEAD`. The source no longer
+// guesses "main", which pinned refs/heads/main even when the real default had another name and
+// made the fetch fail with "default branch main" once the repository had commits.
+func (c *Cache) defaultBranch(ctx context.Context, r Repo, dir string) (string, error) {
+	if r.DefaultBranch != "" {
+		return r.DefaultBranch, nil
+	}
+	if _, err := os.Stat(filepath.Join(dir, "HEAD")); err != nil {
+		return "", fmt.Errorf("default branch: the clone has no HEAD: %w", err)
+	}
+	out, err := gitx.Git(ctx, dir, "", "symbolic-ref", "HEAD")
+	if err != nil {
+		return "", fmt.Errorf("default branch: read the clone's HEAD: %w", err)
+	}
+	return strings.TrimPrefix(strings.TrimSpace(out), "refs/heads/"), nil
+}
+
+// ResolvedDefault is the repository's default branch as the cache now knows it: the stored
+// name, or the name the clone's HEAD points at when the repository's row has none. The worker
+// uses it to name the branch the source never reported, so the row stops being empty.
+func (c *Cache) ResolvedDefault(ctx context.Context, r Repo) (string, error) {
+	dir := c.Path(r.ID)
+	if _, err := os.Stat(filepath.Join(dir, "HEAD")); errors.Is(err, os.ErrNotExist) {
+		return r.DefaultBranch, nil // not cloned yet: nothing to resolve
+	}
+	return c.defaultBranch(ctx, r, dir)
 }
 
 // Header is a repository's credential as a git header, "" for none.

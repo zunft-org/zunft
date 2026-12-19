@@ -1,9 +1,10 @@
 import type { QueryClient } from '@tanstack/svelte-query';
 import { toast } from 'svelte-sonner';
 import { api, unwrap, type OutboxItem } from '#lib/api/client.js';
+import { invalidate } from '#lib/invalidate.js';
 
 function refresh(qc: QueryClient) {
-	for (const key of [
+	invalidate(qc, [
 		'work-item',
 		'work-items',
 		'outbox',
@@ -12,9 +13,7 @@ function refresh(qc: QueryClient) {
 		'case',
 		'cases',
 		'runs'
-	]) {
-		void qc.invalidateQueries({ queryKey: [key] });
-	}
+	]);
 }
 
 /** Acks an outbox item; true if it went through. */

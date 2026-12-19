@@ -26,7 +26,7 @@ func TestReportLifecycle(t *testing.T) {
 	if opened, resolved, err := s.Report(t.Context(), dets, nil, []findings.Result{r("a"), r("b"), r("c")}); err != nil || opened != 3 || resolved != 0 {
 		t.Fatalf("first pass: %d opened, %d resolved, %v", opened, resolved, err)
 	}
-	list, _ := s.List(t.Context(), "", 10)
+	list, _ := s.List(t.Context(), "", "", 10)
 	ids := map[string]string{}
 	for _, f := range list {
 		ids[f.Title] = f.ID.String()
@@ -54,7 +54,7 @@ func TestReportLifecycle(t *testing.T) {
 	if _, _, err := s.Report(t.Context(), dets, nil, []findings.Result{r("a"), r("b"), r("c")}); err != nil {
 		t.Fatal(err)
 	}
-	list, _ = s.List(t.Context(), "", 10)
+	list, _ = s.List(t.Context(), "", "", 10)
 	status := map[string]string{}
 	for _, f := range list {
 		status[f.Title] = string(f.Status)
@@ -83,7 +83,7 @@ func TestDecisionNotes(t *testing.T) {
 	if _, _, err := s.Report(ctx, dets, nil, []findings.Result{r("later"), r("fixed")}); err != nil {
 		t.Fatal(err)
 	}
-	list, _ := s.List(ctx, "", 10)
+	list, _ := s.List(ctx, "", "", 10)
 	later, _ := findIn(list, "later")
 	fixed, _ := findIn(list, "fixed")
 
@@ -140,7 +140,7 @@ func TestGet(t *testing.T) {
 	if _, _, err := s.Report(ctx, []string{"no-owner"}, nil, []findings.Result{r}); err != nil {
 		t.Fatal(err)
 	}
-	list, _ := s.List(ctx, "", 10)
+	list, _ := s.List(ctx, "", "", 10)
 	id, _ := findIn(list, "a")
 	got, err := s.Get(ctx, id)
 	if err != nil || got.Title != "a" || got.Severity != "medium" || got.Status != enum.FindingNew {
@@ -170,7 +170,7 @@ func TestOpenPerRepo(t *testing.T) {
 	if _, _, err := s.Report(ctx, []string{"no-owner"}, nil, []findings.Result{r("e", "high")}); err != nil {
 		t.Fatal(err)
 	}
-	list, _ := s.List(ctx, "", 10)
+	list, _ := s.List(ctx, "", "", 10)
 	d, _ := findIn(list, "d")
 	lena, _ := core.New(pool, slog.Default()).LoginOIDC(ctx, core.OIDCIdentity{Subject: "lena", DisplayName: "Lena"})
 	if _, err := s.Decide(ctx, lena, d, enum.FindingDismissed, "Not ours to fix."); err != nil {

@@ -9,7 +9,6 @@ import (
 	"errors"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -19,6 +18,7 @@ import (
 	"zunft/internal/db/dbq"
 	"zunft/internal/enum"
 	"zunft/internal/runs"
+	"zunft/internal/xtext"
 )
 
 // Queue starts a review in the worker, which plans it from the repo cache, in the transaction
@@ -152,7 +152,7 @@ func (s *Service) ReviewPull(ctx context.Context, pullID uuid.UUID, in ReviewReq
 	if !s.runs.RoleOn(runs.RoleQA) {
 		return uuid.Nil, s.runs.OffErr(runs.RoleQA)
 	}
-	in.Title, in.Description = clipBytes(strings.TrimSpace(in.Title), 200), clipBytes(strings.TrimSpace(in.Description), 20000)
+	in.Title, in.Description = xtext.ClipBytes(strings.TrimSpace(in.Title), 200), xtext.ClipBytes(strings.TrimSpace(in.Description), 20000)
 	if in.Title == "" || !runs.ValidRef(in.Base) || !runs.ValidRef(in.Head) {
 		return uuid.Nil, core.Invalid("A pull request needs a title, a base branch and a head commit.")
 	}
@@ -209,18 +209,6 @@ func (s *Service) ReviewPull(ctx context.Context, pullID uuid.UUID, in ReviewReq
 	return out, err
 }
 
-// clipBytes shortens s to at most n bytes, on a rune boundary, ending with "…" if it cut.
-func clipBytes(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	n -= len("…")
-	for n > 0 && !utf8.RuneStart(s[n]) {
-		n--
-	}
-	return s[:n] + "…"
-}
-
 // ReviewAgain reviews a review request again. Like the first time, the worker plans it.
 func (s *Service) ReviewAgain(ctx context.Context, by core.User, id uuid.UUID) (ReviewRequest, error) {
 	if !s.runs.RoleOn(runs.RoleQA) {
@@ -237,7 +225,7 @@ func (s *Service) ReviewAgain(ctx context.Context, by core.User, id uuid.UUID) (
 		// A pull request on GitHub is reviewed at its head now (step 5b).
 		if pr, err := q.PullRequestForReviewRequest(ctx, &rr.ID); err == nil && pr.HeadSha != "" && pr.HeadSha != rr.Head {
 			if _, err := q.UpdateReviewRequestHead(ctx, dbq.UpdateReviewRequestHeadParams{
-				ID: rr.ID, Title: clipBytes(pr.Title, 200), Description: rr.Description, Base: pr.BaseBranch, Head: pr.HeadSha,
+				ID: rr.ID, Title: xtext.ClipBytes(pr.Title, 200), Description: rr.Description, Base: pr.BaseBranch, Head: pr.HeadSha,
 			}); err != nil {
 				return err
 			}
@@ -266,15 +254,11 @@ func (s *Service) insertQARun(ctx context.Context, tx pgx.Tx, q *dbq.Queries, by
 	if !s.runs.RoleOn(runs.RoleQA) {
 		return runs.Run{}, s.runs.OffErr(runs.RoleQA)
 	}
-	r, err := s.runs.Queue(ctx, tx, q, runs.NewRun{Kind: runs.KindReview, Repo: rr.RepoID, By: by, Harness: harness, ReviewRequest: &rr.ID, Part: part})
-	if err != nil {
-		return runs.Run{}, err
-	}
 	data := map[string]any{"role": runs.RoleQA, "reviewRequest": rr.ID.String()}
 	if part != nil {
 		data["part"] = part.String()
 	}
-	return r, core.WriteAudit(ctx, q, actor, "run.start", r.ID.String(), data)
+	return s.runs.QueueTracked(ctx, tx, q, actor, runs.NewRun{Kind: runs.KindReview, Repo: rr.RepoID, By: by, Harness: harness, ReviewRequest: &rr.ID, Part: part}, data)
 }
 
 func (s *Service) ReviewRequest(ctx context.Context, id uuid.UUID) (ReviewRequest, error) {
@@ -362,9 +346,11 @@ func (s *Service) briefReview(ctx context.Context, run runs.Run, _ runs.Repo, b 
 	b.Description = rr.Description
 	b.Vars["Title"], b.Vars["Description"], b.Vars["Base"], b.Vars["Head"] = rr.Title, rr.Description, rr.Base, rr.Head
 	// The repositories that call or use this one, which QA may read (D89, D91).
-	if b.Vars["Neighbours"], err = s.runs.ReadsText(ctx, run.ID); err != nil {
+	neighbours, err := s.runs.ReadsText(ctx, run.ID)
+	if err != nil {
 		return err
 	}
+	xtext.SetCommonBriefVars(b, b.Base, "", neighbours)
 	if run.PartID != nil {
 		b.Prompt, err = s.partBriefing(ctx, run, b.Vars)
 	}

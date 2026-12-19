@@ -17,6 +17,8 @@ import (
 	"zunft/internal/db/dbq"
 	"zunft/internal/modeljson"
 	"zunft/internal/runs"
+	"zunft/internal/runslots"
+	"zunft/internal/xtext"
 )
 
 // Service holds the repositories' summaries (D77): the sweep that starts the Indexer's runs, and
@@ -614,66 +616,69 @@ func (s *Service) StartSummaries(ctx context.Context, l SummaryLimits) (int, err
 // limits, the repositories the sweep picks. The caller holds the lock, so that two replicas
 // don't both fill the same slot.
 func (s *Service) fillSummarySlots(ctx context.Context, tx pgx.Tx, q *dbq.Queries, l *SummaryLimits) (int, error) {
-	running, err := q.RunningSummaries(ctx)
-	if err != nil {
-		return 0, err
-	}
-	slots := s.summaryParallel() - int(running)
-	if slots <= 0 {
-		return 0, nil
-	}
-	queued, err := q.QueuedSummaries(ctx, int32(slots))
-	if err != nil {
-		return 0, err
-	}
-	started := 0
-	for _, sum := range queued {
-		r, err := q.GetRepo(ctx, sum.RepoID)
-		if err != nil {
-			return started, err
-		}
-		if r.ArchivedAt != nil {
-			if err := q.FailQueuedSummary(ctx, dbq.FailQueuedSummaryParams{
-				ID: sum.ID, Error: "The repository was archived before the summary started.",
-			}); err != nil {
-				return started, err
+	return runslots.Fill(ctx, s.summaryParallel(), nil,
+		func(ctx context.Context) (int, error) {
+			n, err := q.RunningSummaries(ctx)
+			return int(n), err
+		},
+		func(ctx context.Context, slots int) (int, error) {
+			queued, err := q.QueuedSummaries(ctx, int32(slots))
+			if err != nil {
+				return 0, err
 			}
-			continue
-		}
-		run, err := s.startIndexer(ctx, tx, q, r, sum.RequestedBy)
-		if err != nil {
-			return started, err
-		}
-		if err := q.StartQueuedSummary(ctx, dbq.StartQueuedSummaryParams{ID: sum.ID, CommitSha: r.HeadSha, RunID: &run.ID}); err != nil {
-			return started, err
-		}
-		started++
-	}
-	if l == nil || started >= slots {
-		return started, nil
-	}
-	repos, err := q.ReposToSummarise(ctx, dbq.ReposToSummariseParams{
-		Refresh: dbq.Interval(l.Refresh), RetryAfter: dbq.Interval(l.Retry.After), Retries: int32(max(l.Retry.Times, 0)),
-		MaxRows: int32(slots - started),
-	})
-	if err != nil {
-		return started, err
-	}
-	for _, r := range repos {
-		sum, err := q.InsertSummary(ctx, dbq.InsertSummaryParams{RepoID: r.ID, CommitSha: r.HeadSha})
-		if err != nil {
-			return started, err
-		}
-		run, err := s.startIndexer(ctx, tx, q, r, nil)
-		if err != nil {
-			return started, err
-		}
-		if err := q.SetSummaryRun(ctx, dbq.SetSummaryRunParams{ID: sum.ID, RunID: &run.ID}); err != nil {
-			return started, err
-		}
-		started++
-	}
-	return started, nil
+			started := 0
+			for _, sum := range queued {
+				r, err := q.GetRepo(ctx, sum.RepoID)
+				if err != nil {
+					return started, err
+				}
+				if r.ArchivedAt != nil {
+					if err := q.FailQueuedSummary(ctx, dbq.FailQueuedSummaryParams{
+						ID: sum.ID, Error: "The repository was archived before the summary started.",
+					}); err != nil {
+						return started, err
+					}
+					continue
+				}
+				run, err := s.startIndexer(ctx, tx, q, r, sum.RequestedBy)
+				if err != nil {
+					return started, err
+				}
+				if err := q.StartQueuedSummary(ctx, dbq.StartQueuedSummaryParams{ID: sum.ID, CommitSha: r.HeadSha, RunID: &run.ID}); err != nil {
+					return started, err
+				}
+				started++
+			}
+			return started, nil
+		},
+		func(ctx context.Context, slots int) (int, error) {
+			if l == nil {
+				return 0, nil // "Summarise now": only the queued one starts
+			}
+			repos, err := q.ReposToSummarise(ctx, dbq.ReposToSummariseParams{
+				Refresh: dbq.Interval(l.Refresh), RetryAfter: dbq.Interval(l.Retry.After), Retries: int32(max(l.Retry.Times, 0)),
+				MaxRows: int32(slots),
+			})
+			if err != nil {
+				return 0, err
+			}
+			started := 0
+			for _, r := range repos {
+				sum, err := q.InsertSummary(ctx, dbq.InsertSummaryParams{RepoID: r.ID, CommitSha: r.HeadSha})
+				if err != nil {
+					return started, err
+				}
+				run, err := s.startIndexer(ctx, tx, q, r, nil)
+				if err != nil {
+					return started, err
+				}
+				if err := q.SetSummaryRun(ctx, dbq.SetSummaryRunParams{ID: sum.ID, RunID: &run.ID}); err != nil {
+					return started, err
+				}
+				started++
+			}
+			return started, nil
+		})
 }
 
 // SummarizeNow queues a summary of a repository's default branch first in line: it starts at
@@ -732,15 +737,11 @@ func (s *Service) SummarizeNow(ctx context.Context, by core.User, repoID uuid.UU
 
 // startIndexer creates and enqueues an Indexer run of the repository's default branch.
 func (s *Service) startIndexer(ctx context.Context, tx pgx.Tx, q *dbq.Queries, r dbq.Repo, by *uuid.UUID) (runs.Run, error) {
-	run, err := s.runs.Queue(ctx, tx, q, runs.NewRun{Kind: runs.KindSummary, Repo: r.ID, By: by})
-	if err != nil {
-		return runs.Run{}, err
-	}
-	detail := map[string]any{"role": runs.RoleIndexer, "repo": r.Name, "commit": r.HeadSha}
+	extra := map[string]any{"role": runs.RoleIndexer, "repo": r.Name, "commit": r.HeadSha}
 	if by != nil {
-		detail["requestedBy"] = by.String()
+		extra["requestedBy"] = by.String()
 	}
-	return run, core.WriteAudit(ctx, q, indexerActor, "run.start", run.ID.String(), detail)
+	return s.runs.QueueTracked(ctx, tx, q, indexerActor, runs.NewRun{Kind: runs.KindSummary, Repo: r.ID, By: by}, extra)
 }
 
 // summaryChange is the commit an Indexer run summarises.
@@ -753,7 +754,7 @@ func (s *Service) summaryChange(ctx context.Context, run runs.Run, _ runs.Repo) 
 // can name as connections (D93).
 func (s *Service) briefSummary(ctx context.Context, _ runs.Run, repo runs.Repo, b *runs.Draft) (err error) {
 	b.Title = "Summary of " + repo.Name
-	b.Vars["Commit"], b.Vars["DefaultBranch"] = b.Base, repo.DefaultBranch
+	xtext.SetCommonBriefVars(b, b.Base, repo.DefaultBranch, "")
 	b.Vars["Summary"] = "" // it writes the new one
 	if s.known != nil {
 		b.Vars["Known"], err = s.known(ctx, repo.ID)
@@ -849,18 +850,7 @@ func (s *Service) BriefingText(ctx context.Context, repoID uuid.UUID) string {
 	if err != nil || sum == nil {
 		return ""
 	}
-	text := sum.Text
-	if len(text) > 6000 {
-		text = text[:6000] + "\n…"
-	}
-	return fmt.Sprintf("%s\n(Written by Zunft's Indexer at commit %s of the default branch.)", text, short8(sum.Commit))
-}
-
-func short8(sha string) string {
-	if len(sha) > 8 {
-		return sha[:8]
-	}
-	return sha
+	return fmt.Sprintf("%s\n(Written by Zunft's Indexer at commit %s of the default branch.)", xtext.Clip(sum.Text, xtext.BriefingCap), xtext.Short(sum.Commit, 8))
 }
 
 // SummaryBrief is what a list of repositories shows of each one's summary.

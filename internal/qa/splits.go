@@ -15,8 +15,10 @@ import (
 	"zunft/internal/core"
 	"zunft/internal/db/dbq"
 	"zunft/internal/enum"
+	"zunft/internal/findings"
 	"zunft/internal/organizer"
 	"zunft/internal/runs"
+	"zunft/internal/xtext"
 )
 
 // Split is the work organizer's job file of a review split into parts (work-organizer.md): the
@@ -417,8 +419,6 @@ func (s *Service) submitPartReview(ctx context.Context, run runs.Run, in ReviewI
 	return out, err
 }
 
-var severityRank = map[string]int{"blocker": 0, "major": 1, "minor": 2, "nit": 3}
-
 // mergeParts writes the review by plain code when the synthesis can't: the parts' reviews as they
 // are, most severe comments first. Nothing they found is dropped.
 func (s *Service) mergeParts(ctx context.Context, q *dbq.Queries, c dbq.ReviewSplit, rr dbq.ReviewRequest, parts []dbq.ListPartsRow, why string) error {
@@ -457,7 +457,7 @@ func (s *Service) mergeParts(ctx context.Context, q *dbq.Queries, c dbq.ReviewSp
 			}
 		}
 	}
-	slices.SortStableFunc(comments, func(a, b Comment) int { return severityRank[a.Severity] - severityRank[b.Severity] })
+	slices.SortStableFunc(comments, func(a, b Comment) int { return findings.SeverityRank(a.Severity) - findings.SeverityRank(b.Severity) })
 	if len(comments) > 0 && verdict == "approve" {
 		verdict = "comment"
 	}
@@ -513,17 +513,9 @@ func runningSummary(parts []dbq.ListPartsRow) string {
 		if t.Kind != enum.PartKindPart || t.Status != enum.PartDone || r == nil {
 			continue
 		}
-		fmt.Fprintf(&b, "Part %d (%s): %s\n", t.Idx+1, t.Title, cut(r.Summary, 600))
+		fmt.Fprintf(&b, "Part %d (%s): %s\n", t.Idx+1, t.Title, xtext.Clip(strings.TrimSpace(r.Summary), 600))
 	}
 	return strings.TrimSpace(b.String())
-}
-
-func cut(s string, n int) string {
-	s = strings.TrimSpace(s)
-	if len(s) <= n {
-		return s
-	}
-	return strings.TrimSpace(s[:n]) + "…"
 }
 
 func (s *Service) splitFrom(ctx context.Context, c dbq.ReviewSplit) (Split, error) {
@@ -640,20 +632,20 @@ func (s *Service) partBriefing(ctx context.Context, run runs.Run, vars map[strin
 			continue
 		}
 		if pt.Kind == enum.PartKindPart {
-			fmt.Fprintf(&results, "### Part %d, %s: %s\n\n%s\n", pt.Idx+1, pt.Title, r.Verdict, cut(r.Summary, 2500))
+			fmt.Fprintf(&results, "### Part %d, %s: %s\n\n%s\n", pt.Idx+1, pt.Title, r.Verdict, xtext.Clip(strings.TrimSpace(r.Summary), 2500))
 		} else {
-			fmt.Fprintf(&results, "### The OpenCodeReview pass: %s\n\n%s\n", r.Verdict, cut(r.Summary, 2500))
+			fmt.Fprintf(&results, "### The OpenCodeReview pass: %s\n\n%s\n", r.Verdict, xtext.Clip(strings.TrimSpace(r.Summary), 2500))
 		}
 		if len(r.Comments) > 0 {
 			results.WriteString("\nComments:\n")
 			for _, cm := range r.Comments {
-				fmt.Fprintf(&results, "- %s:%d [%s] %s\n", cm.Path, cm.Line, cm.Severity, cut(cm.Body, 800))
+				fmt.Fprintf(&results, "- %s:%d [%s] %s\n", cm.Path, cm.Line, cm.Severity, xtext.Clip(strings.TrimSpace(cm.Body), 800))
 			}
 		}
 		if len(r.MissingTests) > 0 {
 			results.WriteString("\nMissing tests:\n")
 			for _, m := range r.MissingTests {
-				results.WriteString("- " + cut(m, 300) + "\n")
+				results.WriteString("- " + xtext.Clip(strings.TrimSpace(m), 300) + "\n")
 			}
 		}
 		results.WriteString("\n")

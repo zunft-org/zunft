@@ -128,8 +128,8 @@ func (s *Service) HandoverDigest(ctx context.Context, run Run) (string, error) {
 		b.WriteString("\nIts last answer ended: " + strings.TrimSpace(last[0]))
 	}
 	out := strings.TrimSpace(b.String())
-	if len(out) > 4000 {
-		out = out[:4000] + "…"
+	if r := []rune(out); len(r) > 4000 {
+		out = string(r[:4000]) + "…"
 	}
 	return out, nil
 }
@@ -158,10 +158,10 @@ func messageContent(raw json.RawMessage) string {
 
 func trim(s string, n int) string {
 	s = strings.Join(strings.Fields(s), " ")
-	if len(s) <= n {
-		return s
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "…"
 	}
-	return s[:n] + "…"
+	return s
 }
 
 func reasonWords(r enum.RunReason) string {

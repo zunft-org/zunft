@@ -8,6 +8,7 @@
 	import Plus from '@lucide/svelte/icons/plus';
 	import ExternalLink from '@lucide/svelte/icons/external-link';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { invalidate } from '#lib/invalidate.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import StageMark from '#lib/components/cases/StageMark.svelte';
@@ -26,7 +27,8 @@
 	import { caseQuery } from '#lib/queries.js';
 	import StateIcon from '#lib/components/cases/StateIcon.svelte';
 	import { compress, gateLabels, stageStanding, waitsForMerge, type CaseLine } from '#lib/cases.js';
-	import { agentOf } from '#lib/agents.js';
+	import { agentOf, isAgentRole } from '#lib/agents.js';
+	import { severityOf, verdictVerb } from '#lib/present.js';
 	import { openNewCase } from '#lib/new-case.svelte.js';
 	import { formatDateTime, formatDuration, formatTime, timeAgo } from '#lib/format.js';
 	import { cn } from '#lib/utils.js';
@@ -49,9 +51,7 @@
 		busy = true;
 		try {
 			await fn();
-			for (const key of [['case', id], ['cases'], ['runs']]) {
-				void qc.invalidateQueries({ queryKey: key });
-			}
+			invalidate(qc, [['case', id], ['cases'], ['runs']]);
 			toast.success(done);
 			return true;
 		} catch (err) {
@@ -88,9 +88,8 @@
 			el?.scrollIntoView({ block: 'start' });
 		});
 	});
-	const agents = ['indexer', 'auditor', 'architect', 'engineer', 'qa', 'compactor'];
 	const who = (role: string) =>
-		agents.includes(role) ? agentOf(role).name : role === 'github' ? 'GitHub' : role;
+		isAgentRole(role) ? agentOf(role).name : role === 'github' ? 'GitHub' : role;
 
 	// The decisions of a stage. A design is decided in its own view, in the design's stage.
 	const gatesOf = (stage: string) =>
@@ -150,16 +149,6 @@
 		active: 'font-semibold text-primary',
 		done: 'text-success'
 	};
-	const sevTone = {
-		high: 'text-destructive',
-		medium: 'text-warning',
-		low: 'text-muted-foreground'
-	} as const;
-	const verdictWords = {
-		approve: 'approved',
-		comment: 'commented on',
-		request_changes: 'asks for changes in'
-	} as const;
 </script>
 
 {#snippet marker(s: CaseStage)}
@@ -181,9 +170,7 @@
 				'shrink-0 rounded-lg',
 				s.state === 'failed' && 'ring-2 ring-destructive ring-offset-2 ring-offset-background',
 				s.state === 'active' &&
-					(agents.includes(s.role)
-						? ['live-dot', agentOf(s.role).text]
-						: 'live-dot text-foreground')
+					(isAgentRole(s.role) ? ['live-dot', agentOf(s.role).text] : 'live-dot text-foreground')
 			)}
 		>
 			<StageMark role={s.role} />
@@ -295,7 +282,7 @@
 										</p>
 									{/if}
 									<p class="text-[13px] leading-5 text-muted-foreground">
-										<span class={cn('font-semibold capitalize', sevTone[f.severity])}>
+										<span class={cn('font-semibold capitalize', severityOf(f.severity).text)}>
 											{f.severity}
 										</span>
 										· {f.domain} · {f.repo} ·
@@ -347,7 +334,7 @@
 												r.verdict === 'request_changes' && 'text-warning'
 											)}
 										>
-											QA {verdictWords[r.verdict]}
+											QA {verdictVerb[r.verdict]}
 											{t.repo.name}{t.changeSet.qaRounds
 												? `, after ${t.changeSet.qaRounds} ${t.changeSet.qaRounds === 1 ? 'revision' : 'revisions'}`
 												: ''}

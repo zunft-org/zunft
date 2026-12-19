@@ -20,6 +20,19 @@ import (
 // lowest class (sweeps) ranks with alerts after 2.5 minutes.
 const AgingStep = 30 * time.Second
 
+// The gate's contract with Postgres. slotLease is set in the SQL (llm.sql: the stale check and
+// ExpireLLMSlots both use "interval '1 minute'") and named here so the Go side can hold the
+// invariant; the two must stay in step when one of them changes. releaseBudget must stay below
+// slotLease: a release that took longer than the lease would let the database expire the very
+// slot it is still cleaning up.
+const (
+	slotLease       = time.Minute
+	releaseBudget   = 10 * time.Second
+	grantTick       = time.Second // how often Run looks at the gate
+	grantEveryTicks = 5           // …and grants every so many looks
+	listenRetry     = 5 * time.Second
+)
+
 // gateLockKey identifies the advisory lock that serialises changes to the gate.
 const gateLockKey int64 = 0x7a756e66746c6c6d // "zunftllm"
 
@@ -94,7 +107,7 @@ func (g *SharedGate) releaser(id int64) func(Sample) {
 	return func(s Sample) {
 		once.Do(func() {
 			// The caller's context may be gone (it hung up); the slot must be freed anyway.
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), releaseBudget)
 			defer cancel()
 			if err := g.release(ctx, id, s); err != nil {
 				g.log.Warn("model gate: release; the slot expires in a minute", "slot", id, "err", err)
@@ -257,12 +270,12 @@ func (g *SharedGate) collect(ctx context.Context) {
 }
 
 // Run keeps this replica's slots alive and wakes its waiting calls, until ctx ends: on a
-// notification, every second, and every five seconds it also grants (hard-cap changes,
-// expired slots of dead replicas).
+// notification, every grantTick, and every grantEveryTicks ticks it also grants (hard-cap
+// changes, expired slots of dead replicas).
 func (g *SharedGate) Run(ctx context.Context) {
 	notes := make(chan struct{}, 1)
 	go g.listen(ctx, notes)
-	tick := time.NewTicker(time.Second)
+	tick := time.NewTicker(grantTick)
 	defer tick.Stop()
 	for n := 0; ; n++ {
 		select {
@@ -270,7 +283,7 @@ func (g *SharedGate) Run(ctx context.Context) {
 			return
 		case <-notes:
 		case <-tick.C:
-			if n%5 == 0 {
+			if n%grantEveryTicks == 0 {
 				g.touch(ctx)
 				if err := g.Grant(ctx); err != nil && ctx.Err() == nil {
 					g.log.Warn("model gate: grant", "err", err)
@@ -292,8 +305,8 @@ func (g *SharedGate) touch(ctx context.Context) {
 		ids = append(ids, id)
 	}
 	for id, since := range g.held {
-		// No call takes an hour: a slot held that long leaked. Left untouched, it expires in a
-		// minute instead of blocking every later call.
+		// No call takes an hour: a slot held that long leaked. Left untouched, it expires at the
+		// slot lease instead of blocking every later call.
 		if time.Since(since) > maxHold {
 			g.log.Warn("model gate: a slot held for over an hour; letting it expire", "slot", id)
 			delete(g.held, id)
@@ -331,7 +344,7 @@ func (g *SharedGate) listen(ctx context.Context, notes chan<- struct{}) {
 			g.log.Warn("model gate: listen; polling meanwhile", "err", err)
 			select {
 			case <-ctx.Done():
-			case <-time.After(5 * time.Second):
+			case <-time.After(listenRetry):
 			}
 		}
 	}

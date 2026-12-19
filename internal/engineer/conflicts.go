@@ -47,7 +47,7 @@ func (s *Service) StartConflictFix(ctx context.Context, conflictID uuid.UUID) (*
 			return err
 		}
 		// Moved on (merged, closed, a newer head), or a branch Zunft doesn't push over.
-		if pr.State != enum.PullOpen || pr.WorkItemID == nil || pr.HeadSha != c.HeadSha || !strings.HasPrefix(pr.HeadBranch, "zunft/") {
+		if pr.State != enum.PullOpen || pr.WorkItemID == nil || pr.HeadSha != c.HeadSha || !strings.HasPrefix(pr.HeadBranch, BranchPrefix) {
 			note = "The pull request moved on, or the branch isn't Zunft's; the rebase is left."
 			return q.SetPullRequestConflictNote(ctx, dbq.SetPullRequestConflictNoteParams{ID: c.ID, Note: note})
 		}

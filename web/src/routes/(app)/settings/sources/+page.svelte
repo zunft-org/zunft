@@ -47,7 +47,8 @@
 		try {
 			await unwrap(api.POST('/api/repos/{id}/sync', { params: { path: { id: r.id } } }));
 			toast.success(`Fetching ${r.name}.`);
-			setTimeout(() => void qc.invalidateQueries({ queryKey: ['repos'] }), 3000);
+			// The worker's progress arrives over the event stream; refresh once for the row at once.
+			void qc.invalidateQueries({ queryKey: ['repos'] });
 		} catch (err) {
 			toast.error(err instanceof Error ? err.message : String(err));
 		}

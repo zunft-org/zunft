@@ -3,6 +3,7 @@
 	import { resolve } from '$app/paths';
 	import { toast } from 'svelte-sonner';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { invalidate } from '#lib/invalidate.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import AgentBadge from '#lib/components/AgentBadge.svelte';
 	import CodeEvidence from '#lib/components/CodeEvidence.svelte';
@@ -15,6 +16,7 @@
 	import { findingChoices, findingDoes, type FindingChoice } from '#lib/findings.js';
 	import { openNewCase } from '#lib/new-case.svelte.js';
 	import { cn } from '#lib/utils.js';
+	import { severityOf } from '#lib/present.js';
 
 	// A finding with its decisions (D81, D109): engineers open a case for it, set it aside for
 	// now, call it resolved or dismiss it. Each of the last three is taken with a note (why not
@@ -67,9 +69,7 @@
 				? '/api/finding-judgements/{id}/accept'
 				: '/api/finding-judgements/{id}/keep';
 			await unwrap(api.POST(path, { params: { path: { id: j.id } } }));
-			for (const key of ['findings', 'finding-judgements']) {
-				void qc.invalidateQueries({ queryKey: [key] });
-			}
+			invalidate(qc, ['findings', 'finding-judgements']);
 			toast.success(
 				accept
 					? 'Dismissed with the Compactor’s reason. The next audit reads it.'
@@ -100,12 +100,7 @@
 		});
 	}
 
-	const severity = {
-		high: { dot: 'bg-destructive', text: 'text-destructive', label: 'High' },
-		medium: { dot: 'bg-warning', text: 'text-warning', label: 'Medium' },
-		low: { dot: 'bg-muted-foreground/50', text: 'text-muted-foreground', label: 'Low' }
-	};
-	const sev = $derived(severity[f.severity] ?? severity.low);
+	const sev = $derived(severityOf(f.severity));
 	// The kind of finding: the Auditor's category, or the rule of a finding from before (D81).
 	const category = $derived(f.detector.replace(/^auditor:/, ''));
 	const byAgent = $derived(f.detector.startsWith('auditor'));

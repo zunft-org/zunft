@@ -21,6 +21,8 @@ import (
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 	"k8s.io/utils/ptr"
+
+	"zunft/internal/xtext"
 )
 
 // Kubernetes runs each run as a Job in a namespace of its own (zunft-runs): the runner image as a
@@ -393,7 +395,7 @@ func (k *Kubernetes) logs(job string) string {
 	defer rc.Close()
 	var buf bytes.Buffer
 	_, _ = io.Copy(&buf, rc)
-	return tail(buf.String())
+	return xtext.Tail(strings.TrimSpace(buf.String()), 4000)
 }
 
 var _ Resumable = (*Kubernetes)(nil)

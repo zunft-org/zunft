@@ -4,7 +4,6 @@ package auth
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -119,15 +118,27 @@ func (o *OIDC) Routes(r chi.Router) {
 	r.Get("/auth/oidc/callback", o.callback)
 }
 
-func randomString() string {
-	b := make([]byte, 32)
-	_, _ = rand.Read(b)
-	return base64.RawURLEncoding.EncodeToString(b)
+func randomString() (string, error) {
+	b, err := core.RandomBytes(32)
+	if err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(b), nil
 }
 
 func (o *OIDC) login(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	state, nonce, verifier := randomString(), randomString(), oauth2.GenerateVerifier()
+	state, err := randomString()
+	if err != nil {
+		o.fail(w, r, "Could not start a login.", err)
+		return
+	}
+	nonce, err := randomString()
+	if err != nil {
+		o.fail(w, r, "Could not start a login.", err)
+		return
+	}
+	verifier := oauth2.GenerateVerifier()
 	o.sm.Put(ctx, keyOIDCState, state)
 	o.sm.Put(ctx, keyOIDCNonce, nonce)
 	o.sm.Put(ctx, keyOIDCVerifier, verifier)

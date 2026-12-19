@@ -306,3 +306,25 @@ func (s *Service) Queue(ctx context.Context, tx pgx.Tx, q *dbq.Queries, n NewRun
 	}
 	return RunFrom(r), s.queue.EnqueueRun(ctx, tx, r.ID)
 }
+
+// QueueTracked queues a run like Queue and writes its run.start audit entry in the same
+// transaction: the one place a run is born also says why it started, so no caller has to
+// remember to (D105). The audit's details carry the run's role (from its kind) and whatever
+// extra the caller adds.
+func (s *Service) QueueTracked(
+	ctx context.Context, tx pgx.Tx, q *dbq.Queries, actor core.Actor, n NewRun,
+	extra map[string]any,
+) (Run, error) {
+	r, err := s.Queue(ctx, tx, q, n)
+	if err != nil {
+		return Run{}, err
+	}
+	details := map[string]any{"role": kinds[n.Kind].role}
+	for k, v := range extra {
+		details[k] = v
+	}
+	if err := core.WriteAudit(ctx, q, actor, "run.start", r.ID.String(), details); err != nil {
+		return Run{}, err
+	}
+	return r, nil
+}

@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
@@ -21,6 +19,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"zunft/internal/secretbox"
 )
 
 // Caller is who makes a model call: one of Zunft's services (Mem0), an agent run, or a person
@@ -82,10 +82,12 @@ func WorkerToken(secretKey string) string {
 	if secretKey == "" {
 		return ""
 	}
-	m := hmac.New(sha256.New, []byte(secretKey))
-	m.Write([]byte("zunft worker model calls"))
-	return hex.EncodeToString(m.Sum(nil))
+	return hex.EncodeToString(secretbox.Derive([]byte(secretKey), workerTokenPurpose))
 }
+
+// workerTokenPurpose is the purpose WorkerToken derives: change it and every worker can't
+// authenticate any more, so it stays put.
+const workerTokenPurpose = "zunft worker model calls"
 
 // HTTPComplete makes chat calls through the model proxy over HTTP, for processes without one:
 // the worker. base is the server's internal address.
@@ -380,7 +382,9 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, caller Caller, e
 
 // afterRunCall charges the call's tokens to the run and adds it to the run's transcript.
 func (p *Proxy) afterRunCall(c *callState, request []byte) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	// The bookkeeping after the call has the gate's release budget: it must not keep the
+	// response or the next call waiting on a slow database.
+	ctx, cancel := context.WithTimeout(context.Background(), releaseBudget)
 	defer cancel()
 	tokens := 0
 	if c.PromptTokens != nil {

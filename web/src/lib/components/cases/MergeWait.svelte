@@ -2,6 +2,7 @@
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
 	import HintButton from '#lib/components/HintButton.svelte';
+	import { invalidate } from '#lib/invalidate.js';
 	import { api, unwrap } from '#lib/api/client.js';
 
 	// A task whose change was pushed as a branch, without a pull request, waits for someone to
@@ -21,9 +22,7 @@
 		busy = true;
 		try {
 			await unwrap(api.POST('/api/work-items/{id}/merged', { params: { path: { id: taskId } } }));
-			for (const key of ['case', 'cases', 'work-item', 'work-items']) {
-				void qc.invalidateQueries({ queryKey: [key] });
-			}
+			invalidate(qc, ['case', 'cases', 'work-item', 'work-items']);
 			toast.success(`Noted: it is on ${into}.`);
 		} catch (err) {
 			toast.error(err instanceof Error ? err.message : String(err));

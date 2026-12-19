@@ -38,6 +38,15 @@ func registerDependencies(a huma.API, s *server) {
 		return out(s.deps.WaitingDependencyRequests(ctx))
 	})
 	register(a, huma.Operation{
+		OperationID: "get-dependency-request", Method: http.MethodGet, Path: "/api/dependency-requests/{id}",
+		Summary: "One dependency request, by id", Tags: tags, Security: sessionOnly,
+	}, func(ctx context.Context, in *IDPath) (*Out[dependencies.DependencyRequest], error) {
+		if _, err := requireUser(ctx); err != nil {
+			return nil, err
+		}
+		return out(s.deps.DependencyRequest(ctx, in.ID))
+	})
+	register(a, huma.Operation{
 		OperationID: "approve-dependency-request", Method: http.MethodPost, Path: "/api/dependency-requests/{id}/approve",
 		Summary: "Approve a dependency request: the command runs with internet, with these files, and is approved for the repository",
 		Tags:    tags, Security: sessionOnly,

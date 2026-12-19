@@ -6,9 +6,13 @@
 	import { ApiError } from '#lib/api/client.js';
 	import { afterNavigate, onNavigate } from '$app/navigation';
 	import { cameFrom } from '#lib/came-from.svelte.js';
+	import { initTheme } from '#lib/theme.svelte.js';
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();
+
+	// The theme before the first paint: dark when asked for or preferred, so nothing flashes.
+	initTheme();
 
 	// Where each page was reached from, for its way back (BackLink).
 	afterNavigate(({ from, to }) => {
@@ -45,7 +49,7 @@
 </script>
 
 <QueryClientProvider client={queryClient}>
-	<Tooltip.Provider>
+	<Tooltip.Provider delayDuration={350} skipDelayDuration={0} disableHoverableContent>
 		{@render children()}
 	</Tooltip.Provider>
 </QueryClientProvider>

@@ -17,6 +17,7 @@ import (
 	"zunft/internal/gfm"
 	"zunft/internal/githubapp"
 	"zunft/internal/qa"
+	"zunft/internal/xtext"
 )
 
 // Posting QA's reviews on pull requests (step 5b): the latest review of a person's pull request
@@ -361,7 +362,7 @@ func (t reviewText) body() string {
 	var b strings.Builder
 	b.WriteString(gfm.Title(verdictEmoji[rv.Verdict], "Zunft's QA review: "+verdictWords[rv.Verdict]))
 	if t.head != "" {
-		fmt.Fprintf(&b, "<sub>Of `%s`.</sub>\n\n", short(t.head))
+		fmt.Fprintf(&b, "<sub>Of `%s`.</sub>\n\n", xtext.Short(t.head, 8))
 	}
 	b.WriteString(strings.TrimSpace(rv.Summary) + "\n")
 	if len(rv.MissingTests) > 0 {
@@ -428,7 +429,7 @@ func (t reviewText) notice(url string) string {
 	var b strings.Builder
 	b.WriteString(gfm.Title(verdictEmoji[rv.Verdict], "Zunft's QA reviewed the new commits: "+verdictWords[rv.Verdict]))
 	if t.head != "" {
-		fmt.Fprintf(&b, "<sub>Of `%s`.</sub>\n\n", short(t.head))
+		fmt.Fprintf(&b, "<sub>Of `%s`.</sub>\n\n", xtext.Short(t.head, 8))
 	}
 	fmt.Fprintf(&b, "%s\n\n**%s** in [Zunft's review](%s).\n", strings.TrimSpace(rv.Summary), t.findings(), url)
 	b.WriteString("\n---\n<sub>Zunft rewrote its review of this pull request in place, and GitHub sends no notification for an edit: this comment is the notification. Zunft takes it away when a newer review replaces it.</sub>\n")

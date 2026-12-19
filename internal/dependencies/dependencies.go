@@ -342,10 +342,27 @@ func (s *Service) RequestDependencies(ctx context.Context, run runs.Run, in Depe
 	return dependencyRequestFrom(d), nil
 }
 
-// DependencyRequest returns one request.
+// DependencyRequest is one request, by id, shaped like the waiting list's rows, for a page that
+// shows it alone without loading the list (D125).
 func (s *Service) DependencyRequest(ctx context.Context, id uuid.UUID) (DependencyRequest, error) {
-	d, err := s.q.GetDependencyRequest(ctx, id)
-	return dependencyRequestFrom(d), core.NotFound(err)
+	row, err := s.q.GetDependencyRequestView(ctx, id)
+	if err != nil {
+		return DependencyRequest{}, err
+	}
+	d := dependencyRequestFrom(dbq.DependencyRequest{
+		ID: row.ID, RunID: row.RunID, RepoID: row.RepoID, Command: row.Command, Paths: row.Paths, Reason: row.Reason, Replay: row.Replay,
+		Status: row.Status, Files: row.Files, Changes: row.Changes, BaseSha: row.BaseSha, ContentKey: row.ContentKey, CacheKey: row.CacheKey,
+		Automatic: row.Automatic, DecidedBy: row.DecidedBy, DecidedAt: row.DecidedAt, DecisionReason: row.DecisionReason,
+		ExitCode: row.ExitCode, Output: row.Output, Error: row.Error, ResultBytes: row.ResultBytes, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
+		ReplacedBy: row.ReplacedBy, Holder: row.Holder, HolderUrl: row.HolderUrl,
+	})
+	d.Repo, d.Role, d.RunStatus, d.WorkItemID = row.RepoName, row.RunRole, row.RunStatus, row.RunWorkItemID
+	d.ReviewRequestID, d.DesignID, d.RunCaseID = row.RunReviewRequestID, row.RunDesignID, row.CaseID
+	if enum.CaseStatus(row.CaseStatus) == enum.CaseOpen {
+		d.CaseID = row.CaseID
+	}
+	d.CommandApproved, err = s.commandApproved(ctx, s.q, row.RepoID, row.Command)
+	return d, err
 }
 
 // RunnerDependencyWork is what the runner has to do for a request: send its files, or unpack its

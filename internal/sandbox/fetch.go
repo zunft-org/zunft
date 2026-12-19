@@ -7,12 +7,15 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/client"
+
+	"zunft/internal/xtext"
 )
 
 // Fetch sandboxes (D99) run `zunft fetch` for one dependency request: the runner image, the
@@ -65,11 +68,11 @@ func (p Process) Fetch(ctx context.Context, f FetchSpec) (string, error) {
 	go func() { done <- cmd.Wait() }()
 	select {
 	case err := <-done:
-		return tail(out.String()), err
+		return xtext.Tail(strings.TrimSpace(out.String()), 4000), err
 	case <-ctx.Done():
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		<-done
-		return tail(out.String()), errors.Join(ctx.Err(), errors.New("stopped"))
+		return xtext.Tail(strings.TrimSpace(out.String()), 4000), errors.Join(ctx.Err(), errors.New("stopped"))
 	}
 }
 

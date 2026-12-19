@@ -17,7 +17,6 @@ Accounts with search providers and model providers belong to the organisation, s
 |---|---|---|---|
 | [Web tools](#web-tools-for-agents) | Agent runs | Search queries of at most 120 characters; addresses of public pages | Automatic checks, a budget per run, audit |
 | [Dependencies](runs.md#dependencies-on-request) | Fetch sandboxes | A command and the dependency files it reads, to package registries | The command and files approved by a person or merged by the team; no code, no credentials |
-| Go version check | The worker | Public module paths, to proxy.golang.org | Well-known hosts only, never `GOPRIVATE` or internal names |
 
 **No Zunft component can reach a model provider.** Your model gateway has no external models configured.
 

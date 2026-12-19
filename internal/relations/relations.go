@@ -769,15 +769,7 @@ func (s *Service) Reads(ctx context.Context, repo uuid.UUID, _ string) ([]runs.R
 		out = append(out, runs.ReadRepo{ID: n.ID, Name: n.Name, HeadSha: n.HeadSha, Relation: rel})
 	}
 	slices.SortStableFunc(out, func(a, b runs.ReadRepo) int {
-		return cmp.Or(callerRank(a.Relation)-callerRank(b.Relation), strings.Compare(a.Name, b.Name))
+		return cmp.Or(int(runs.RelationKindOf(a.Relation))-int(runs.RelationKindOf(b.Relation)), strings.Compare(a.Name, b.Name))
 	})
 	return out, nil
-}
-
-// callerRank: 0 for a repository that calls or uses this one, 1 for the rest.
-func callerRank(relation string) int {
-	if strings.Contains(relation, "calls this repository") || strings.Contains(relation, "uses this repository") {
-		return 0
-	}
-	return 1
 }

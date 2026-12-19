@@ -122,7 +122,8 @@
 		try {
 			await unwrap(api.POST('/api/jira/projects/{id}/sync', { params: { path: { id: p.id } } }));
 			toast.success(`Reading ${p.key}.`);
-			setTimeout(refresh, 3000);
+			// The project's row refreshes by itself over the event stream; refresh the search once now.
+			refresh();
 		} catch (err) {
 			toast.error(err instanceof Error ? err.message : String(err));
 		}

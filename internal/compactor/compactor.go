@@ -19,13 +19,14 @@ import (
 
 	"github.com/google/uuid"
 
-	"zunft/internal/audit"
 	"zunft/internal/core"
 	"zunft/internal/enum"
 	"zunft/internal/findings"
+	"zunft/internal/quote"
 	"zunft/internal/relations"
 	"zunft/internal/repocache"
 	"zunft/internal/runs"
+	"zunft/internal/runslots"
 )
 
 // Categories are the kinds of finding another repository may handle. A race or a missing test
@@ -86,10 +87,10 @@ func (c *Planner) planFor(ctx context.Context, repo uuid.UUID, ns []relations.Ne
 	p := plan{key: Key(ns)}
 	var due []findings.Finding
 	for _, f := range open {
-		if !slices.Contains(Categories, strings.TrimPrefix(f.Detector, "auditor:")) {
+		if !slices.Contains(Categories, findings.Category(f.Detector)) {
 			continue
 		}
-		if j := f.Judgement; j != nil && j.Status == "pending" {
+		if j := f.Judgement; j != nil && j.Status == findings.StatusPending {
 			continue
 		}
 		if _, ok := kept[f.ID]; !all && (ok || (f.Judgement != nil && f.Judgement.ContextKey == p.key)) {
@@ -97,9 +98,8 @@ func (c *Planner) planFor(ctx context.Context, repo uuid.UUID, ns []relations.Ne
 		}
 		due = append(due, f)
 	}
-	rank := map[string]int{"high": 0, "medium": 1, "low": 2}
 	slices.SortStableFunc(due, func(a, b findings.Finding) int {
-		return cmp.Or(rank[a.Severity]-rank[b.Severity], a.FirstSeen.Compare(b.FirstSeen))
+		return cmp.Or(findings.SeverityRank(a.Severity)-findings.SeverityRank(b.Severity), a.FirstSeen.Compare(b.FirstSeen))
 	})
 	for _, f := range due[:min(len(due), MaxCompactionFindings)] {
 		p.findings = append(p.findings, f.ID)
@@ -117,20 +117,31 @@ func (c *Planner) planFor(ctx context.Context, repo uuid.UUID, ns []relations.Ne
 // Sweep starts checks while slots are free: the ones queued by hand first, then repositories with
 // findings not judged in their current neighbourhood. It returns how many it started.
 func (c *Planner) Sweep(ctx context.Context) (int, error) {
-	if n, err := c.Compactor.FailOrphanedCompactions(ctx); err != nil {
-		return 0, err
-	} else if n > 0 {
-		c.Log.Info("compactor: checks ended without being recorded", "count", n)
-	}
+	return runslots.Fill(ctx, c.Compactor.parallel(),
+		func(ctx context.Context) error {
+			if n, err := c.Compactor.FailOrphanedCompactions(ctx); err != nil {
+				return err
+			} else if n > 0 {
+				c.Log.Info("compactor: checks ended without being recorded", "count", n)
+			}
+			return nil
+		},
+		c.Compactor.RunningCompactions,
+		c.queuedChecks, c.sweepChecks)
+}
+
+// queuedChecks starts the checks queued by hand, first in line, starting one while a slot is
+// free; a check with nothing to check is completed as done instead.
+func (c *Planner) queuedChecks(ctx context.Context, _ int) (int, error) {
 	hoods, err := c.Relations.Neighbours(ctx)
 	if err != nil {
 		return 0, err
 	}
-	started := 0
 	queued, err := c.Compactor.QueuedCompactions(ctx)
 	if err != nil {
 		return 0, err
 	}
+	started := 0
 	for _, q := range queued {
 		p, err := c.planFor(ctx, q.RepoID, hoods[q.RepoID], true)
 		if err != nil {
@@ -153,11 +164,22 @@ func (c *Planner) Sweep(ctx context.Context) (int, error) {
 		}
 		started++
 	}
+	return started, nil
+}
+
+// sweepChecks starts checks for the repositories with findings not judged in their current
+// neighbourhood, one at a time while a slot is free, with the retry after a failure (D86).
+func (c *Planner) sweepChecks(ctx context.Context, _ int) (int, error) {
+	hoods, err := c.Relations.Neighbours(ctx)
+	if err != nil {
+		return 0, err
+	}
 	repos := make([]uuid.UUID, 0, len(hoods))
 	for id := range hoods {
 		repos = append(repos, id)
 	}
 	slices.SortFunc(repos, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
+	started := 0
 	for _, repo := range repos {
 		if active, err := c.Compactor.ActiveCompaction(ctx, repo); err != nil || active {
 			if err != nil {
@@ -256,11 +278,11 @@ func (rec *Recorder) Record(ctx context.Context, run runs.Run) error {
 		if head == "" {
 			return nil, ""
 		}
-		b, err := repocache.ReadFile(ctx, rec.Cache.Path(repo.ID), head, path, 64<<20)
+		ls, err := repocache.Lines(ctx, rec.Cache.Path(repo.ID), head, path)
 		if err != nil {
 			return nil, head
 		}
-		return strings.Split(strings.TrimSuffix(string(b), "\n"), "\n"), head
+		return ls, head
 	}
 	kept, err := rec.Findings.Kept(ctx, c.Findings)
 	if err != nil {
@@ -281,7 +303,7 @@ func (rec *Recorder) Record(ctx context.Context, run runs.Run) error {
 			continue
 		}
 		nj := findings.NewJudgement{FindingID: id, CompactionID: c.ID, Verdict: j.Verdict, Reason: j.Reason, ContextKey: c.ContextKey}
-		if j.Verdict == "elsewhere" {
+		if j.Verdict == findings.VerdictElsewhere {
 			repo, known := byName[j.Repo]
 			var ls []string
 			var head string
@@ -289,12 +311,12 @@ func (rec *Recorder) Record(ctx context.Context, run runs.Run) error {
 				ls, head = lines(repo, j.Path)
 			}
 			if ls == nil || j.Line > len(ls) {
-				nj.Verdict = "unsure"
+				nj.Verdict = findings.VerdictUnsure
 				nj.Reason = fmt.Sprintf("%s (Zunft couldn't find %s:%d in %s, so this stays unsure.)", j.Reason, j.Path, j.Line, j.Repo)
 				dropped++
 			} else {
 				ev := findings.Evidence{Label: fmt.Sprintf("%s:%d", j.Path, j.Line), Repo: repo.Name, Path: j.Path, Line: j.Line, Commit: head}
-				ev.Snippet, ev.SnippetStart = audit.Snippet(ls, j.Line)
+				ev.Snippet, ev.SnippetStart = quote.Snippet(ls, j.Line)
 				if slices.ContainsFunc(kept[id], func(r findings.Evidence) bool { return sameCitation(ev, r) }) {
 					rejected++ // the engineer's "it holds" stands
 					continue
@@ -324,7 +346,7 @@ func changedSince(f findings.Finding, planned time.Time) bool {
 		return true
 	}
 	j := f.Judgement
-	return j != nil && (j.Status == "pending" || j.CreatedAt.After(planned) || (j.DecidedAt != nil && j.DecidedAt.After(planned)))
+	return j != nil && (j.Status == findings.StatusPending || j.CreatedAt.After(planned) || (j.DecidedAt != nil && j.DecidedAt.After(planned)))
 }
 
 // sameCitation reports whether evidence cites the place an engineer rejected: the same file in

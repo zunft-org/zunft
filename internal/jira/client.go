@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"zunft/internal/xtext"
 )
 
 // client reads a Jira Data Center server's REST API (v2) with a personal access token. Zunft
@@ -81,7 +83,7 @@ func jiraMessage(body []byte) string {
 	}
 	s := strings.TrimSpace(string(body))
 	if len(s) > 200 {
-		s = s[:200] + "…"
+		s = xtext.ClipBytes(s, 200)
 	}
 	return s
 }
@@ -208,7 +210,7 @@ func (r remoteIssue) fields(epicField string) fields {
 		return s
 	}
 	f.Summary = str("summary")
-	f.Description = clip(str("description"), maxDescription)
+	f.Description = xtext.ClipBytes(str("description"), maxDescription)
 	f.Type = named("issuetype", "name")
 	f.Resolution = named("resolution", "name")
 	f.Priority = named("priority", "name")
@@ -291,7 +293,7 @@ func (r remoteIssue) fields(epicField string) fields {
 		all = all[len(all)-maxComments:]
 	}
 	for _, c := range all {
-		cm := IssueComment{Author: c.Author.DisplayName, Body: clip(c.Body, maxComment)}
+		cm := IssueComment{Author: c.Author.DisplayName, Body: xtext.ClipBytes(c.Body, maxComment)}
 		if t := parseTime(c.Created); t != nil {
 			cm.Created = *t
 		}
@@ -299,16 +301,3 @@ func (r remoteIssue) fields(epicField string) fields {
 	}
 	return f
 }
-
-func clip(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	cut := n
-	for cut > 0 && !utf8Start(s[cut]) {
-		cut--
-	}
-	return s[:cut] + "…"
-}
-
-func utf8Start(b byte) bool { return b&0xC0 != 0x80 }

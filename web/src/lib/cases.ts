@@ -1,4 +1,5 @@
 import type { Case, CaseEvent, CaseGate, CaseStage, CaseTicket } from '#lib/api/client.js';
+import { isAgentRole } from '#lib/agents.js';
 
 // Cases (D101): a piece of work from its trigger to done. The server works out each case's stages,
 // state and what it waits for; these helpers only say it in words and colours.
@@ -37,9 +38,7 @@ export function stageStanding(
 
 /** The colour an agent's stage is drawn in; GitHub's stages in ink. */
 export function stageColor(role: string): string {
-	return ['indexer', 'auditor', 'architect', 'engineer', 'qa', 'compactor'].includes(role)
-		? `var(--agent-${role})`
-		: 'var(--foreground)';
+	return isAgentRole(role) ? `var(--agent-${role})` : 'var(--foreground)';
 }
 
 /**

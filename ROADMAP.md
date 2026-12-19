@@ -89,11 +89,11 @@ From a review of the running UI on 12 December 2026: every page at 1440 px and a
 - [x] **After a decision, the next one opens.** Today the first in the list does (`current` falls back to `flat[0]` in `web/src/routes/(app)/work/+page.svelte`).
 - [x] **The selected decision or finding is in the address,** so Back from a case returns to it (today to the first one) and a decision has a link.
 - [x] **`j` and `k` keep the selection in view** (after nine presses the selected row is 1,100 px below the list's edge), **and an item opens at its top** (today where the last one was scrolled to).
-- [ ] **Keys for the decisions** (`a` ack, `e` edit, `r` reject), and a line on the page that says the keys exist.
+- [x] **Keys for the decisions** (`a` ack, `r` reject) with a line on the page that says the keys exist; the first review's comment field folds on `e` where it exists. Outbox/ReviewPost/MergeWait bind them; a design or a question waits on its page.
 - [x] **Work's tabs switch in place.** `show` calls `goto`, which jumps to the top of the page and drops the keyboard's focus to the start of the document.
 - [x] **Below 1024 px, picking a decision opens it.** Today it appears 3,000 px further down, under the list, and nothing seems to happen.
-- [ ] **Movement where an action changes something:** an acked decision leaving the list, the selected item changing, a stage moving on. Nothing in the app is animated today. Short, and off with `prefers-reduced-motion`.
-- [ ] **The exact time on hover** wherever "2 hours ago" stands (71 places, none has it), and skeletons instead of "Loading…" (28 places; the component is installed and unused).
+- [ ] **Movement where an action changes something:** an acked decision leaving the list, the selected item changing, a stage moving on. Selections fade in today (and the band pulses), but a departing item still just vanishes. Short, and off with `prefers-reduced-motion`.
+- [x] **The exact time on hover** wherever "2 hours ago" stands (now on Work, Findings, Runs, To confirm and the case timeline), and skeletons instead of "Loading…" on the main pages (some secondary pages still say "Loading…").
 
 **One place for each thing**
 

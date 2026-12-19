@@ -13,6 +13,7 @@ import (
 	"zunft/internal/db/dbq"
 	"zunft/internal/enum"
 	"zunft/internal/runs"
+	"zunft/internal/xtext"
 )
 
 // A change that goes on top of a pushed branch is pushed only onto the commit it starts from.
@@ -204,5 +205,5 @@ func (s *Service) replayedText(ctx context.Context, wi dbq.WorkItem, head string
 		"Their commits stay. The runner has replayed your commits onto the branch's new head, %s. "+
 		"Where one of them didn't apply, the replay stopped: the files stand marked in your working tree, with both sides to see. "+
 		"Resolve them so that your change and what was pushed since both hold, then `git add -A` and `git rebase --continue`; when it stops again, do the same. "+
-		"`git status` says whether a replay is still in progress, and `git log %s..HEAD` shows your commits on top of the head.", where, short(head), short(head))
+		"`git status` says whether a replay is still in progress, and `git log %s..HEAD` shows your commits on top of the head.", where, xtext.Short(head, 8), xtext.Short(head, 8))
 }

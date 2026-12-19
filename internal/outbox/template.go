@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"zunft/internal/engineer"
+	"zunft/internal/xtext"
 )
 
 // bodyFragment is one piece of the pull request body Zunft writes for a change, and the words
@@ -24,7 +25,7 @@ type bodyFragment struct {
 func bodyFragments(wi engineer.WorkItem, cs engineer.ChangeSet, others []string, describe, summary int) []bodyFragment {
 	var task string
 	if d := strings.TrimSpace(wi.Description); d != "" && describe > 0 {
-		task = clip(d, describe)
+		task = xtext.ClipBytes(d, describe)
 	}
 	var related string
 	if len(others) > 0 {
@@ -33,7 +34,7 @@ func bodyFragments(wi engineer.WorkItem, cs engineer.ChangeSet, others []string,
 	}
 	var did string
 	if cs.Summary != "" && summary > 0 {
-		did = clip(cs.Summary, summary)
+		did = xtext.ClipBytes(cs.Summary, summary)
 	}
 	var tests string
 	if cs.TestCommand != "" && cs.TestExit != nil {

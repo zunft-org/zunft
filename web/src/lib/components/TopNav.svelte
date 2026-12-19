@@ -9,10 +9,13 @@
 	import Settings from '@lucide/svelte/icons/settings';
 	import KeyRound from '@lucide/svelte/icons/key-round';
 	import LogOut from '@lucide/svelte/icons/log-out';
+	import Sun from '@lucide/svelte/icons/sun';
+	import Moon from '@lucide/svelte/icons/moon';
 	import Logo from '#lib/components/Logo.svelte';
 	import { api, type User } from '#lib/api/client.js';
 	import { navCounts } from '#lib/counts.svelte.js';
 	import { openNewCase } from '#lib/new-case.svelte.js';
+	import { theme, toggleTheme } from '#lib/theme.svelte.js';
 	import { cn } from '#lib/utils.js';
 
 	let { me }: { me: User } = $props();
@@ -97,6 +100,15 @@
 		>
 			<Settings class="size-[18px]" />
 		</a>
+		<button
+			type="button"
+			aria-label={theme.dark ? 'Use the light theme' : 'Use the dark theme'}
+			title={theme.dark ? 'Light theme' : 'Dark theme'}
+			onclick={toggleTheme}
+			class="grid size-[34px] place-items-center rounded-[9px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+		>
+			{#if theme.dark}<Sun class="size-[18px]" />{:else}<Moon class="size-[18px]" />{/if}
+		</button>
 		<DropdownMenu.Root>
 			<DropdownMenu.Trigger
 				aria-label="Your account"

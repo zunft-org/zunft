@@ -3,6 +3,7 @@
 	import { resolve } from '$app/paths';
 	import { toast } from 'svelte-sonner';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { invalidate } from '#lib/invalidate.js';
 	import DecisionBar from '#lib/components/DecisionBar.svelte';
 	import Section from '#lib/components/Section.svelte';
 	import DesignView from '#lib/components/cases/DesignView.svelte';
@@ -20,9 +21,7 @@
 		busy = true;
 		try {
 			await fn();
-			for (const key of [['cases'], ['case', c.id], ['runs']]) {
-				void qc.invalidateQueries({ queryKey: key });
-			}
+			invalidate(qc, [['cases'], ['case', c.id], ['runs']]);
 			toast.success(done);
 		} catch (err) {
 			toast.error(err instanceof Error ? err.message : String(err));
