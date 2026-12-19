@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { tick } from 'svelte';
+	import { fade, fly } from 'svelte/transition';
 	import { page } from '$app/state';
 	import { afterNavigate, goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -81,6 +82,12 @@
 	}
 
 	const cases = createQuery(() => casesQuery());
+	// A queue that changes live: rows enter and leave with a short fade, off for people who
+	// asked for less motion (the guard the page's other motion honours too).
+	const calm =
+		typeof matchMedia === 'undefined'
+			? false
+			: matchMedia('(prefers-reduced-motion: reduce)').matches;
 	const counts = navCounts();
 	const findings = createQuery(() => newFindingsQuery());
 	const judgements = createQuery(() => pendingJudgementsQuery());
@@ -723,6 +730,7 @@
 										data-item={p.gate.id}
 										data-sel={currentId === p.gate.id}
 										class="group cursor-pointer"
+										transition:fade={{ duration: calm ? 0 : 140 }}
 										onclick={() => choose(p)}
 									>
 										<td class={td}><AgentBadge role={p.gate.role} size="sm" /></td>
@@ -778,6 +786,7 @@
 										data-item={p.gate.id}
 										data-sel={currentId === p.gate.id}
 										class="group cursor-pointer"
+										transition:fade={{ duration: calm ? 0 : 140 }}
 										onclick={() => choose(p)}
 									>
 										<td class={td}><AgentBadge role={p.gate.role} size="sm" /></td>
@@ -857,6 +866,7 @@
 												aria-current={currentId === d.id}
 												onclick={() => choose({ kind: 'dependencies', request: d })}
 												class="flex w-full items-center gap-3 border-b border-border/60 py-2 pr-5 pl-(--gx) text-left transition-colors hover:bg-muted data-[sel=true]:bg-secondary"
+												transition:fly={{ duration: calm ? 0 : 140, y: 5 }}
 											>
 												<AgentBadge role={d.role} size="sm" />
 												<span class="flex min-w-0 flex-1 flex-col">
@@ -992,6 +1002,7 @@
 									data-item={c.id}
 									data-sel={stuckCase?.id === c.id}
 									class="group cursor-pointer"
+									transition:fade={{ duration: calm ? 0 : 140 }}
 									onclick={() => selectStuck(c)}
 								>
 									<td class={td}>
@@ -1114,6 +1125,7 @@
 											aria-current={finding?.id === f.id}
 											onclick={() => chooseFinding(f)}
 											class="flex w-full items-center gap-3 border-b border-border/60 py-2 pr-5 pl-(--gx) text-left transition-colors hover:bg-muted data-[sel=true]:bg-secondary"
+											transition:fly={{ duration: calm ? 0 : 140, y: 5 }}
 										>
 											<AgentBadge
 												role={f.judgement?.status === 'pending' ? 'compactor' : 'auditor'}
@@ -1251,7 +1263,11 @@
 				>
 					{#snippet rows(visible)}
 						{#each visible as c (c.id)}
-							<tr class="group cursor-pointer" onclick={() => goto(caseHref(c))}>
+							<tr
+								class="group cursor-pointer"
+								transition:fade={{ duration: calm ? 0 : 140 }}
+								onclick={() => goto(caseHref(c))}
+							>
 								<th scope="row" class={cn(td, 'text-left font-normal')}>
 									<a href={caseHref(c)} class="block">
 										<span class="block truncate text-sm leading-5 font-medium">

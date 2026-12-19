@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { parsePatch } from 'diff';
 	import { cn } from '#lib/utils.js';
+	import { highlightLine } from '#lib/syntax.js';
 
 	// A unified diff, file by file, with old and new line numbers. Parsed by jsdiff; every
 	// line is rendered as text. `marks` says at a file's line what a review found in it (see
@@ -125,7 +126,12 @@
 											{r.new ?? ''}
 										</td>
 										<td class="w-4 text-muted-foreground select-none">{sign[r.kind]}</td>
-										<td class="pr-3 whitespace-pre">{r.text}</td>
+										<td class="pr-3 whitespace-pre">
+											<!-- syntax.ts escapes everything it is given; only its own token spans are
+											     markup, so the diff shows words in token colours. -->
+											<!-- eslint-disable-next-line svelte/no-at-html-tags -->
+											{@html highlightLine(r.text)}
+										</td>
 									{/if}
 								</tr>
 							{/each}

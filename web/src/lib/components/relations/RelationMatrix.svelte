@@ -110,7 +110,7 @@
 			<div class="grid w-max" style:grid-template-columns="15rem repeat({cols.length}, {cell}px)">
 				<!-- The column heads: what's deployed, called or used. -->
 				<div
-					class="sticky top-0 left-0 z-30 flex h-44 items-end justify-end bg-[#fbfaff] px-3 pb-2 text-right text-xs leading-4 text-muted-foreground"
+					class="sticky top-0 left-0 z-30 flex h-44 items-end justify-end bg-background px-3 pb-2 text-right text-xs leading-4 text-muted-foreground"
 				>
 					deploys, calls or uses →<br />↓ is deployed, called or used
 				</div>
@@ -119,7 +119,7 @@
 						type="button"
 						title={c.name}
 						class={cn(
-							'sticky top-0 z-20 flex h-44 items-end justify-center bg-[#fbfaff] pb-2 hover:text-primary',
+							'sticky top-0 z-20 flex h-44 items-end justify-center bg-background pb-2 hover:text-primary',
 							(hover?.col === c.id || picked?.col === c.id) && 'bg-secondary'
 						)}
 						onclick={() => onpick(c.id)}
@@ -140,7 +140,7 @@
 				{#each lines as ln, i (ln.kind === 'group' ? `g${i}` : ln.repo.id)}
 					{#if ln.kind === 'group'}
 						<div
-							class="sticky left-0 z-10 col-span-full border-t bg-[#fbfaff] px-3 pt-3 pb-1 text-xs font-semibold text-muted-foreground"
+							class="sticky left-0 z-10 col-span-full border-t bg-background px-3 pt-3 pb-1 text-xs font-semibold text-muted-foreground"
 						>
 							{ln.label}
 						</div>
@@ -150,7 +150,7 @@
 							type="button"
 							title={r.name}
 							class={cn(
-								'sticky left-0 z-10 flex items-center justify-end gap-2 bg-[#fbfaff] px-3 text-right text-sm hover:text-primary',
+								'sticky left-0 z-10 flex items-center justify-end gap-2 bg-background px-3 text-right text-sm hover:text-primary',
 								(hover?.row === r.id || picked?.row === r.id) && 'bg-secondary font-semibold'
 							)}
 							style:height="{cell}px"

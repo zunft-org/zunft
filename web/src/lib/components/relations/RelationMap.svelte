@@ -10,6 +10,7 @@
 	import { agentOf } from '#lib/agents.js';
 	import { kindColor, linkKinds } from '#lib/relations.js';
 	import { layoutMap, type MapLayout } from '#lib/relations-layout.js';
+	import { cn } from '#lib/utils.js';
 
 	// The map of repositories (D87), a bundled flow: every repository once and every link drawn,
 	// flowing left to right; lines leaving a repository share a trunk that branches, and links that
@@ -187,6 +188,24 @@
 	const mine = (e: { from: string; to: string }) => e.from === pointed || e.to === pointed;
 	const picked = (e: { from: string; to: string }) => e.from === selected || e.to === selected;
 
+	// The floating card that says what the pointed repository is, at its place on the map: the
+	// zoom moves it too, so it follows the node. A pointer's rest or the first tap on touch sets
+	// `pointed`; the card shows what the panel shows, without leaving the map.
+	const tip = $derived.by(() => {
+		if (!pointed || !layout) return null;
+		const n = layout.nodes.find((x) => x.id === pointed);
+		const repo = byId.get(pointed);
+		if (!n || !repo) return null;
+		return {
+			label: repo.name,
+			findings: repo.findings,
+			serious: repo.seriousFindings,
+			roles: agents.get(pointed) ?? [],
+			x: n.x * transform.k + transform.x + (n.w * transform.k) / 2,
+			y: n.y * transform.k + transform.y
+		};
+	});
+
 	// A touch screen has no pointing: the first tap lights a repository up, the second opens it.
 	let touch = false;
 	function tap(id: string) {
@@ -233,13 +252,13 @@
 		{#if layout}
 			<g transform="translate({transform.x} {transform.y}) scale({transform.k})">
 				{#each layout.groups as g (g.id)}
-					<rect x={g.x} y={g.y} width={g.w} height={g.h} rx="16" fill="#f1effc" />
+					<rect x={g.x} y={g.y} width={g.w} height={g.h} rx="16" fill="var(--map-group)" />
 					<text
 						x={g.x + 20}
 						y={g.y + 28}
 						font-size="13"
 						font-weight="600"
-						fill="#5b587a"
+						fill="var(--muted-foreground)"
 						font-family={font}
 					>
 						{g.label}
@@ -259,6 +278,17 @@
 							marker-end="url(#map-head-{e.kind})"
 							opacity={lit && !mine(e) ? 0.1 : 1}
 						/>
+						{#if !(lit && !mine(e)) && (agents.has(e.from) || agents.has(e.to))}
+							<!-- An agent works in a repository at one end: its way out flows. -->
+							<path
+								class="map-flow"
+								d={path(e.points)}
+								fill="none"
+								stroke={kindColor(e.kind)}
+								stroke-width="1.5"
+								opacity="0.55"
+							/>
+						{/if}
 					{/if}
 				{/each}
 				<!-- Links that run back: dashed curves. -->
@@ -274,6 +304,16 @@
 							marker-end="url(#map-head-{e.kind})"
 							opacity={lit && !mine(e) ? 0.1 : 1}
 						/>
+						{#if !(lit && !mine(e)) && (agents.has(e.from) || agents.has(e.to))}
+							<path
+								class="map-flow"
+								d={curve(e.points)}
+								fill="none"
+								stroke={kindColor(e.kind)}
+								stroke-width="1.5"
+								opacity="0.55"
+							/>
+						{/if}
 					{/if}
 				{/each}
 				{#each layout.nodes as n (n.id)}
@@ -314,14 +354,21 @@
 					>
 						<title>{n.label}</title>
 						{#if sel}
-							<rect x="-5" y="-5" width={n.w + 10} height={n.h + 10} rx="14" fill="#dcd8ff" />
+							<rect
+								x="-5"
+								y="-5"
+								width={n.w + 10}
+								height={n.h + 10}
+								rx="14"
+								fill="var(--map-sel)"
+							/>
 						{/if}
 						<rect
 							width={n.w}
 							height={n.h}
 							rx="10"
-							fill={on ? '#4f3df5' : '#ffffff'}
-							stroke={on || sel || n.hub ? '#4f3df5' : '#c9c4ea'}
+							fill={on ? '#4f3df5' : 'var(--card)'}
+							stroke={on || sel || n.hub ? '#4f3df5' : 'var(--map-node-stroke)'}
 							stroke-width={on || sel || n.hub ? 2.25 : 1.5}
 						/>
 						<text
@@ -330,18 +377,22 @@
 							text-anchor="middle"
 							font-size="15"
 							font-weight="600"
-							fill={on ? '#ffffff' : '#16133a'}
+							fill={on ? '#ffffff' : 'var(--foreground)'}
 							font-family={font}
 						>
 							{n.label}
 						</text>
 						{#if repo?.findings}
-							<!-- Its open findings: red if one of them is serious. -->
+							<!-- Its open findings: red if one of them is serious, and a ring that breathes
+							     behind it so a landmine reads from across the map. -->
 							<g transform="translate({n.w - 4} -4)">
+								{#if repo.seriousFindings}
+									<circle class="map-glow" r="16" fill="var(--destructive)" />
+								{/if}
 								<circle
 									r="10.5"
 									fill={repo.seriousFindings ? '#b42318' : '#c2410c'}
-									stroke="#ffffff"
+									stroke="var(--card)"
 									stroke-width="2"
 								/>
 								<text
@@ -372,7 +423,7 @@
 									height="22"
 									rx="7"
 									fill="currentColor"
-									stroke="#ffffff"
+									stroke="var(--card)"
 									stroke-width="2"
 								/>
 								<agent.icon x="4" y="4" size={14} color="#ffffff" strokeWidth={2.4} />
@@ -392,6 +443,27 @@
 		<p class="absolute inset-x-0 top-1/3 text-center text-sm text-muted-foreground">
 			Laying out the map…
 		</p>
+	{/if}
+
+	{#if tip}
+		<div
+			class="pointer-events-none absolute z-30 w-56 -translate-x-1/2 -translate-y-[calc(100%+16px)] rounded-xl border bg-popover p-3 shadow-xl ring-1 ring-border"
+			style="left: {tip.x}px; top: {tip.y}px"
+		>
+			<b class="block truncate text-[13px]">{tip.label}</b>
+			<p class="mt-0.5 text-xs leading-5 text-muted-foreground">
+				{#if tip.findings}
+					<span class={cn('font-semibold', tip.serious ? 'text-destructive' : 'text-attention')}>
+						{tip.findings} open {tip.findings === 1 ? 'finding' : 'findings'}
+					</span>
+				{:else}
+					No open findings
+				{/if}
+				{#if tip.roles.length}
+					· {tip.roles.map((r) => agentOf(r).name).join(', ')} at work
+				{/if}
+			</p>
+		</div>
 	{/if}
 
 	<div class="absolute bottom-3 left-4 flex items-center gap-1.5">

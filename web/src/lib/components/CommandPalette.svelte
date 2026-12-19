@@ -12,8 +12,15 @@
 	import { cn } from '#lib/utils.js';
 
 	// The command palette (D82): ⌘K jumps to a page, repository, case or run. Pages come first,
-	// then the repositories, cases and runs that are named; the list narrows as one types.
+	// then the repositories, cases and runs that are named; the list narrows as one types, and
+	// ↑/↓ walk it with ↵ opening (the search box is focused when the palette opens).
 	let open = $state(false);
+	let cursor = $state(0);
+
+	function focusSearch() {
+		// The palette's own input: the dialog would focus its content otherwise.
+		document.getElementById('palette-q')?.focus();
+	}
 
 	function pages(q: string) {
 		const t = q.trim().toLowerCase();
@@ -46,11 +53,83 @@
 		};
 	});
 
+	type Row = {
+		group: string;
+		label: string;
+		sub?: string;
+		go: () => void;
+	};
+	/** The rows in order, with the palette's cursor over them, grouped for the headers. */
+	const rows = $derived.by<Row[]>(() => {
+		const out: Row[] = [];
+		for (const p of pages(q))
+			out.push({
+				group: 'Pages',
+				label: p.label,
+				go: () => {
+					open = false;
+					void goto(p.to);
+				}
+			});
+		for (const r of hit.repos)
+			out.push({
+				group: 'Repositories',
+				label: r.name,
+				go: () => {
+					open = false;
+					void goto(resolve('/(app)/knowledge/repos/[id]', { id: r.id }));
+				}
+			});
+		for (const c of hit.cases)
+			out.push({
+				group: 'Cases',
+				label: c.title,
+				sub: c.repos.slice(0, 2).join(', '),
+				go: () => {
+					open = false;
+					void goto(resolve('/(app)/work/cases/[id]', { id: c.id }));
+				}
+			});
+		for (const r of hit.runs)
+			out.push({
+				group: 'Runs',
+				label: runTitle(r),
+				sub: `${agentOf(r.role).name} · ${r.repo}`,
+				go: () => {
+					open = false;
+					void goto(resolve('/(app)/guild/runs/[id]', { id: r.id }));
+				}
+			});
+		return out;
+	});
+	$effect(() => {
+		void q;
+		void open;
+		cursor = 0;
+	});
+
+	function pick(i: number) {
+		const r = rows[i];
+		if (r) r.go();
+	}
+	function onInputKeydown(e: KeyboardEvent) {
+		if (e.key === 'ArrowDown') {
+			e.preventDefault();
+			cursor = Math.min(rows.length - 1, cursor + 1);
+		} else if (e.key === 'ArrowUp') {
+			e.preventDefault();
+			cursor = Math.max(0, cursor - 1);
+		} else if (e.key === 'Enter') {
+			e.preventDefault();
+			pick(cursor);
+		}
+	}
+
 	function onkeydown(e: KeyboardEvent) {
 		if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
 			e.preventDefault();
 			open = !open;
-			if (open) q = '';
+			q = '';
 		}
 		if (e.key === 'Escape') open = false;
 	}
@@ -58,12 +137,30 @@
 	const row =
 		'flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-muted';
 	const kind = 'text-xs font-semibold tracking-[0.06em] text-muted-foreground uppercase';
+	// The rows grouped by their header, in order, with each row's cursor.
+	const groups = $derived.by(() => {
+		const out: { group: string; rows: Row[] }[] = [];
+		for (let i = 0; i < rows.length; i++) {
+			const r = rows[i];
+			let g = out.find((x) => x.group === r.group);
+			if (!g) out.push((g = { group: r.group, rows: [] }));
+			g.rows.push(r);
+		}
+		return out;
+	});
+	const indexOf = (r: Row) => rows.indexOf(r);
 </script>
 
 <svelte:window {onkeydown} />
 
 <Dialog.Root bind:open>
-	<Dialog.Content class="gap-0 overflow-hidden p-0 sm:max-w-lg">
+	<Dialog.Content
+		class="gap-0 overflow-hidden p-0 sm:max-w-lg"
+		onOpenAutoFocus={(e) => {
+			e.preventDefault();
+			focusSearch();
+		}}
+	>
 		<div class="border-b px-4 py-3">
 			<Label for="palette-q" class="sr-only">Jump to a page, repository, case or run</Label>
 			<div class="relative">
@@ -76,79 +173,37 @@
 					bind:value={q}
 					placeholder="Work, a repository, a case or a run…"
 					class="border-0 bg-transparent pl-8 shadow-none focus-visible:ring-0"
+					onkeydown={onInputKeydown}
 				/>
 			</div>
 		</div>
 		<div class="max-h-[60vh] overflow-y-auto px-2 py-2">
-			{#if pages(q).length}
-				<p class={cn(kind, 'px-3 pt-1 pb-1.5')}>Pages</p>
-				{#each pages(q) as p (p.to)}
+			{#each groups as g (g.group)}
+				<p class={cn(kind, 'px-3 pt-1 pb-1.5')}>{g.group}</p>
+				{#each g.rows as r (indexOf(r))}
 					<button
 						type="button"
-						class={row}
-						onclick={() => {
-							open = false;
-							void goto(p.to);
-						}}
+						class={cn(row, indexOf(r) === cursor && 'bg-secondary')}
+						aria-current={indexOf(r) === cursor ? true : undefined}
+						onclick={() => pick(indexOf(r))}
+						onmouseenter={() => (cursor = indexOf(r))}
 					>
-						{p.label}
+						<span class="min-w-0 flex-1 truncate">{r.label}</span>
+						{#if r.sub}
+							<span class="min-w-0 flex-1 truncate text-xs text-muted-foreground">{r.sub}</span>
+						{/if}
 					</button>
 				{/each}
-			{/if}
-			{#if hit.repos.length}
-				<p class={cn(kind, 'px-3 pt-2 pb-1.5')}>Repositories</p>
-				{#each hit.repos as r (r.id)}
-					<button
-						type="button"
-						class={row}
-						onclick={() => {
-							open = false;
-							void goto(resolve('/(app)/knowledge/repos/[id]', { id: r.id }));
-						}}
-					>
-						<span class="min-w-0 flex-1 truncate font-mono">{r.name}</span>
-					</button>
-				{/each}
-			{/if}
-			{#if hit.cases.length}
-				<p class={cn(kind, 'px-3 pt-2 pb-1.5')}>Cases</p>
-				{#each hit.cases as c (c.id)}
-					<button
-						type="button"
-						class={row}
-						onclick={() => {
-							open = false;
-							void goto(resolve('/(app)/work/cases/[id]', { id: c.id }));
-						}}
-					>
-						<span class="min-w-0 flex-1 truncate">{c.title}</span>
-						<span class="shrink-0 text-xs text-muted-foreground">
-							{c.repos.slice(0, 2).join(', ')}
-						</span>
-					</button>
-				{/each}
-			{/if}
-			{#if hit.runs.length}
-				<p class={cn(kind, 'px-3 pt-2 pb-1.5')}>Runs</p>
-				{#each hit.runs as r (r.id)}
-					<button
-						type="button"
-						class={row}
-						onclick={() => {
-							open = false;
-							void goto(resolve('/(app)/guild/runs/[id]', { id: r.id }));
-						}}
-					>
-						<span class="min-w-0 flex-[3] truncate">{runTitle(r)}</span>
-						<span class="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-							{agentOf(r.role).name} · {r.repo}
-						</span>
-					</button>
-				{/each}
-			{/if}
-			{#if !pages(q).length && !hit.repos.length && !hit.cases.length && !hit.runs.length}
+			{:else}
 				<p class="px-3 py-6 text-center text-sm text-muted-foreground">Nothing matches.</p>
-			{/if}
+			{/each}
+		</div>
+		<div class="flex items-center gap-4 border-t px-4 py-2 text-[11.5px] text-muted-foreground">
+			<span><kbd class="kbd">↑</kbd><kbd class="kbd">↓</kbd> move</span>
+			<span><kbd class="kbd">↵</kbd> open</span>
+			<span><kbd class="kbd">esc</kbd> close</span>
+			<span class="flex-1"></span>
+			<span>filtered to what you can see</span>
 		</div>
 	</Dialog.Content>
 </Dialog.Root>

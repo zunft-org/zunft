@@ -46,6 +46,10 @@
 	--agent-compactor: #0369a1;
 	--agent-architect: #8a5a14;
 	--band: #16133a;
+	/* The map's paint (RelationMap), drawn with variables so dark mode has its own. */
+	--map-group: #f1effc;
+	--map-sel: #dcd8ff;
+	--map-node-stroke: #c9c4ea;
 	--radius: 0.875rem;
 	/* The top bar's height and the page's side gutters, for layouts that fill the window. */
 	--bar: 3.5rem;
@@ -85,6 +89,9 @@
 	--agent-compactor: #38bdf8;
 	--agent-architect: #e0a45a;
 	--band: #16133a;
+	--map-group: #232141;
+	--map-sel: #262350;
+	--map-node-stroke: #3a3760;
 }
 
 @theme inline {
@@ -243,6 +250,60 @@
 	@media (prefers-reduced-motion: reduce) {
 		animation: none;
 		opacity: 0;
+	}
+}
+
+/* A diff's words, in a few token colours (syntax.ts), in both themes: a reviewed diff reads
+   like code, not a green and red wall. */
+.tok-k {
+	color: #7c3aed;
+}
+.tok-s {
+	color: var(--success);
+}
+.tok-c {
+	color: var(--muted-foreground);
+}
+.tok-n {
+	color: #b45309;
+}
+html.dark .tok-k {
+	color: #c4b5fd;
+}
+html.dark .tok-n {
+	color: #f0a35e;
+}
+
+/* On the map: a ring that breathes behind a repository with a serious finding. */
+@keyframes map-glow {
+	0%,
+	100% {
+		opacity: 0.35;
+	}
+	50% {
+		opacity: 0.9;
+	}
+}
+
+@utility map-glow {
+	animation: map-glow 2.4s ease-in-out infinite;
+	@media (prefers-reduced-motion: reduce) {
+		animation: none;
+	}
+}
+
+/* On the map: an edge an agent's run keeps busy flows with dashes. */
+@keyframes map-flow {
+	to {
+		stroke-dashoffset: -20;
+	}
+}
+
+@utility map-flow {
+	stroke-dasharray: 4 6;
+	animation: map-flow 1.4s linear infinite;
+	@media (prefers-reduced-motion: reduce) {
+		animation: none;
 	}
 }
 

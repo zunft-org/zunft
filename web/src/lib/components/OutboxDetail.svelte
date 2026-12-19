@@ -16,7 +16,7 @@
 	import type { Finding, OutboxItem } from '#lib/api/client.js';
 	import { changeSetQuery } from '#lib/queries.js';
 	import { ackOutbox, rejectOutbox } from '#lib/outbox.js';
-	import { fileMarks } from '#lib/reviews.js';
+	import { fileMarks, pinLines } from '#lib/reviews.js';
 	import { formatDateTime, timeAgo } from '#lib/format.js';
 	import { severityOf, verdictLabel } from '#lib/present.js';
 	import { cn } from '#lib/utils.js';
@@ -47,6 +47,7 @@
 	const passed = $derived(checks.filter((c) => c.ok).length);
 	const file = $derived(cs ? `cs-${cs.id.slice(0, 8)}.bundle` : '');
 	const marks = $derived(cs?.qa?.review ? fileMarks(cs.qa.review) : {});
+	const pins = $derived(cs?.qa?.review ? pinLines(cs.qa.review) : {});
 	const blockers = $derived(
 		cs?.qa?.review?.comments.filter((c) => c.severity === 'blocker').length ?? 0
 	);
@@ -247,7 +248,7 @@
 					<span class="font-mono text-xs text-success">+{added}</span>
 					<span class="font-mono text-xs text-destructive">−{deleted}</span>
 				{/snippet}
-				<DiffView diff={cs.diff} {marks} />
+				<DiffView diff={cs.diff} {marks} {pins} />
 			</Section>
 		{/if}
 

@@ -16,7 +16,14 @@ export function initTheme() {
 
 function apply(dark: boolean) {
 	theme.dark = dark;
-	if (typeof document !== 'undefined') document.documentElement.classList.toggle('dark', dark);
+	if (typeof document !== 'undefined') {
+		document.documentElement.classList.toggle('dark', dark);
+		// The browser's chrome (and an install-prefixed tab) wears the app's paper, so the edges
+		// don't flash light on a dark page or the other way around.
+		document
+			.querySelector('meta[name="theme-color"]')
+			?.setAttribute('content', dark ? '#0f0e1a' : '#ffffff');
+	}
 	if (typeof localStorage !== 'undefined') localStorage.setItem(STORED, dark ? 'dark' : 'light');
 }
 
