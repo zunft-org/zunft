@@ -8,12 +8,16 @@
 	// A task whose change was pushed as a branch, without a pull request, waits for someone to
 	// merge the branch (D111). Zunft recognises the merge after a fetch of the repository, also a
 	// squash or a rebase, by the changes being there. Where it can't, a person says it is merged.
+	// One row per repository: what was pushed, into what, and the press for "I merged it myself".
+	// The explanation of what a wait means is the stage's note now, said once; this row is the
+	// fact and the decision.
 	let {
 		taskId,
 		title = '',
+		repo,
 		branch,
 		into
-	}: { taskId: string; title?: string; branch: string; into: string } = $props();
+	}: { taskId: string; title?: string; repo: string; branch: string; into: string } = $props();
 
 	const qc = useQueryClient();
 	let busy = $state(false);
@@ -32,15 +36,23 @@
 	}
 </script>
 
-<div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px] leading-5">
-	<p class="max-w-[46rem] min-w-0 flex-[1_1_20rem] text-muted-foreground">
-		{#if title}<span class="font-medium text-foreground">{title}:</span> the{:else}The{/if}
-		change is pushed as
-		<span class="font-mono text-xs [overflow-wrap:anywhere] text-foreground">{branch}</span>
-		and waits for someone to merge it into
-		<span class="font-mono text-xs text-foreground">{into}</span>. Zunft looks for it there each
-		time it fetches the repository, and goes on by itself.
-	</p>
+<div
+	class="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-border/60 py-2.5 text-[13px] leading-5 first:border-t-0"
+>
+	<span
+		class="max-w-[16rem] min-w-0 truncate rounded-md bg-muted px-1.5 py-0.5 font-mono text-xs"
+		title={repo}
+	>
+		{repo}
+	</span>
+	{#if title}
+		<span class="min-w-0 truncate font-medium">{title}</span>
+	{/if}
+	<span class="min-w-0 truncate font-mono text-xs text-muted-foreground" title={branch}>
+		{branch}
+	</span>
+	<span class="text-xs text-muted-foreground">into {into}</span>
+	<span class="flex-1"></span>
 	<HintButton
 		size="sm"
 		variant="outline"

@@ -16,19 +16,21 @@
 	import CaseHead from '#lib/components/cases/CaseHead.svelte';
 	import StageRail from '#lib/components/cases/StageRail.svelte';
 	import GateDetail from '#lib/components/cases/GateDetail.svelte';
+	import DecisionDock from '#lib/components/cases/DecisionDock.svelte';
+	import AgentBadge from '#lib/components/AgentBadge.svelte';
 	import MergeWait from '#lib/components/cases/MergeWait.svelte';
 	import TaskSection from '#lib/components/cases/TaskSection.svelte';
 	import ReviewSection from '#lib/components/cases/ReviewSection.svelte';
 	import DesignView from '#lib/components/cases/DesignView.svelte';
 	import RunsList from '#lib/components/RunsList.svelte';
 	import Prose from '#lib/components/Prose.svelte';
-	import Section from '#lib/components/Section.svelte';
 	import { api, unwrap, type CaseGate, type CaseStage } from '#lib/api/client.js';
 	import { caseQuery } from '#lib/queries.js';
 	import StateIcon from '#lib/components/cases/StateIcon.svelte';
 	import { compress, gateLabels, stageStanding, waitsForMerge, type CaseLine } from '#lib/cases.js';
 	import { agentOf, isAgentRole } from '#lib/agents.js';
-	import { severityOf, verdictVerb } from '#lib/present.js';
+	import { severityOf, verdictVerb, verdictTone } from '#lib/present.js';
+	import { tally } from '#lib/reviews.js';
 	import { openNewCase } from '#lib/new-case.svelte.js';
 	import { formatDateTime, formatDuration, formatTime, timeAgo } from '#lib/format.js';
 	import { cn } from '#lib/utils.js';
@@ -42,7 +44,6 @@
 	const query = createQuery(() => caseQuery(id));
 	const c = $derived(query.data);
 
-	let log = $state<HTMLDetailsElement | null>(null);
 	let closing = $state(false);
 	let reason = $state('');
 	let busy = $state(false);
@@ -240,6 +241,7 @@
 	</div>
 
 	<div class="sticky top-[calc(var(--bar)+1px)] z-20 bleed-x mt-5 border-b bg-background">
+		<div class="mx-auto max-w-[76rem] pt-2.5 pb-2"><DecisionDock {c} /></div>
 		<div class="mx-auto max-w-[76rem]"><StageRail {c} anchors /></div>
 	</div>
 
@@ -275,12 +277,6 @@
 							{#if s.name === 'audit'}
 								{#if c.finding}
 									{@const f = c.finding}
-									<Prose text={f.explanation} lines={3} />
-									{#if f.evidence?.[0]?.path}
-										<p class="font-mono text-xs leading-5 text-muted-foreground">
-											{f.evidence[0].path}{f.evidence[0].line ? `:${f.evidence[0].line}` : ''}
-										</p>
-									{/if}
 									<p class="text-[13px] leading-5 text-muted-foreground">
 										<span class={cn('font-semibold capitalize', severityOf(f.severity).text)}>
 											{f.severity}
@@ -290,6 +286,32 @@
 											The whole finding
 										</a>
 									</p>
+									{#if c.status === 'closed'}
+										<!-- A closed case's finding is the record of what it was about: its gist stays
+										     visible, the full text and evidence fold like the whole design does. -->
+										<details class="mt-2 text-sm">
+											<summary class="cursor-pointer py-1 font-medium text-primary hover:underline">
+												The finding, and the code it stands on
+											</summary>
+											<div class="mt-1">
+												<Prose text={f.explanation} lines={6} />
+												{#if f.evidence?.[0]?.path}
+													<p class="font-mono text-xs leading-5 text-muted-foreground">
+														{f.evidence[0].path}{f.evidence[0].line ? `:${f.evidence[0].line}` : ''}
+													</p>
+												{/if}
+											</div>
+										</details>
+									{:else}
+										<!-- An open case's finding is the why: it stays in the open for those working
+										     on the case. -->
+										<Prose text={f.explanation} lines={3} />
+										{#if f.evidence?.[0]?.path}
+											<p class="font-mono text-xs leading-5 text-muted-foreground">
+												{f.evidence[0].path}{f.evidence[0].line ? `:${f.evidence[0].line}` : ''}
+											</p>
+										{/if}
+									{/if}
 								{/if}
 							{:else if s.name === 'design'}
 								{#if design && design.status === 'approved'}
@@ -325,21 +347,47 @@
 									</div>
 								{/if}
 							{:else if s.name === 'review'}
-								{#each reviewed as t (t.id)}
+								{#each reviewed as t, i (t.id)}
 									{@const r = t.changeSet.qa.review}
-									<div class="flex flex-col gap-0.5">
-										<p
-											class={cn(
-												'text-sm leading-6 font-semibold',
-												r.verdict === 'request_changes' && 'text-warning'
-											)}
-										>
-											QA {verdictVerb[r.verdict]}
-											{t.repo.name}{t.changeSet.qaRounds
-												? `, after ${t.changeSet.qaRounds} ${t.changeSet.qaRounds === 1 ? 'revision' : 'revisions'}`
-												: ''}
-										</p>
-										<Prose text={r.summary} lines={3} />
+									<div
+										class={cn('flex flex-col gap-1.5', i > 0 && 'border-t border-border/60 pt-3')}
+									>
+										<div class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+											<AgentBadge role="qa" size="sm" />
+											<span
+												class="max-w-[16rem] truncate rounded-md bg-muted px-1.5 py-0.5 font-mono text-xs"
+												title={t.repo.name}
+											>
+												{t.repo.name}
+											</span>
+											<span class={cn('text-sm leading-6 font-semibold', verdictTone[r.verdict])}>
+												QA {verdictVerb[r.verdict]}
+											</span>
+											{#if t.changeSet.qaRounds}
+												<span class="text-xs leading-5 text-muted-foreground">
+													after {t.changeSet.qaRounds}
+													{t.changeSet.qaRounds === 1 ? 'revision' : 'revisions'}
+												</span>
+											{/if}
+											<span class="flex-1"></span>
+											{#each tally(r.comments).filter((s) => s.severity === 'blocker' || s.severity === 'major') as s (s.severity)}
+												<span
+													class={cn(
+														'text-xs font-semibold',
+														s.severity === 'blocker' ? 'text-destructive' : 'text-warning'
+													)}
+												>
+													{s.words}
+												</span>
+											{/each}
+										</div>
+										{#if r.summary}
+											<!-- The summary under the verdict row, indented to read as its
+											     explanation; Prose's own press expands it. -->
+											<div class="pl-[42px]">
+												<Prose text={r.summary} lines={3} />
+											</div>
+										{/if}
 									</div>
 								{/each}
 								{#if c.reviews.length}
@@ -350,14 +398,24 @@
 									</div>
 								{/if}
 							{:else if s.name === 'ship' || s.name === 'post'}
-								{#each c.tickets.filter(waitsForMerge) as t (t.id)}
-									<MergeWait
-										taskId={t.id}
-										title={c.tickets.length > 1 ? t.title : ''}
-										branch={t.changeSet?.branch ?? ''}
-										into={t.repo.defaultBranch}
-									/>
-								{/each}
+								{#if c.tickets.some(waitsForMerge)}
+									<p class="max-w-[46rem] text-[13px] leading-5 text-muted-foreground">
+										Each change is pushed as a <span class="font-mono text-xs">zunft/…</span>
+										branch and waits for a merge into its repository's default branch. Zunft looks for
+										it there on every fetch of the repository, and goes on by itself once it is merged.
+									</p>
+									<div class="flex flex-col">
+										{#each c.tickets.filter(waitsForMerge) as t (t.id)}
+											<MergeWait
+												taskId={t.id}
+												title={t.title}
+												repo={t.repo.name}
+												branch={t.changeSet?.branch ?? ''}
+												into={t.repo.defaultBranch}
+											/>
+										{/each}
+									</div>
+								{/if}
 								{#each pulls as p (p.pr.id)}
 									<a
 										href={p.pr.url}
@@ -394,10 +452,18 @@
 							<!-- The stage's runs that no task and no review lists: the Architect's, the
 							     Auditor's. Each line opens the run's transcript, also while it waits or works. -->
 							{#if s.runs?.length}
-								<Section title="Runs" class="max-w-[46rem]">
-									{#snippet note()}{s.runs?.length}{/snippet}
-									<RunsList runs={s.runs} />
-								</Section>
+								{@const failed = s.runs.filter((r) => r.status === 'failed').length}
+								<!-- A decided stage's runs are history: one line, folded, that says what they
+								     amount to. A stage someone still works on keeps them open. -->
+								<details class="mt-1 max-w-[46rem] text-sm" open={s.state !== 'done'}>
+									<summary class="cursor-pointer py-1 font-medium text-primary hover:underline">
+										The runs that produced this · {s.runs.length}
+										{failed ? `, ${failed} failed` : ''}
+									</summary>
+									<div class="mt-1 border-l-2 border-border/60 pl-3">
+										<RunsList runs={s.runs} />
+									</div>
+								</details>
 							{/if}
 
 							{@render decisions(gatesOf(s.name))}
@@ -412,25 +478,55 @@
 					{@render decisions(stray)}
 				</section>
 			{/if}
+		</div>
 
-			<details bind:this={log} id="happened" class="scroll-mt-40 border-t pt-4">
-				<summary class="cursor-pointer text-sm font-semibold">
-					Everything that happened
-					<span class="font-normal text-muted-foreground">
-						· {lines.length}
-						{lines.length === 1 ? 'line' : 'lines'}
-					</span>
-				</summary>
-				{#each days as d (d.day)}
-					<h3
-						class="mt-4 mb-1 text-[11px] leading-[14px] font-semibold tracking-[0.06em] text-muted-foreground uppercase"
-					>
-						{d.day}
-					</h3>
-					<ol class="text-[13px] leading-5">
+		<aside
+			aria-label="About the case"
+			class="flex min-w-0 flex-[1_1_16rem] flex-col gap-6 lg:sticky lg:top-[12.5rem] lg:max-h-[calc(100dvh-15rem)] lg:max-w-80 lg:overflow-y-auto"
+		>
+			<section aria-label="This case">
+				<p class="text-sm leading-5 font-semibold">This case</p>
+				<dl
+					class="mt-2.5 grid grid-cols-[5.75rem_minmax(0,1fr)] gap-x-3 gap-y-2.5 text-[13px] leading-5"
+				>
+					<dt class="text-muted-foreground">Status</dt>
+					<dd class="first-letter:uppercase">
+						{c.status === 'closed' ? 'Closed' : c.state === 'done' ? 'Done' : c.summary}
+					</dd>
+					<dt class="text-muted-foreground">Opened</dt>
+					<dd>{formatDateTime(c.createdAt)}{c.createdBy ? `, by ${c.createdBy}` : ', by Zunft'}</dd>
+					{#if c.endedAt}
+						<dt class="text-muted-foreground">{c.status === 'closed' ? 'Closed' : 'Done'}</dt>
+						<dd>{formatDateTime(c.endedAt)}{c.closedBy ? `, by ${c.closedBy}` : ''}</dd>
+					{/if}
+					<dt class="text-muted-foreground">Repositories</dt>
+					<dd class="[overflow-wrap:anywhere]">{c.repos.join(', ') || '–'}</dd>
+					{#if people.length}
+						<dt class="text-muted-foreground">People</dt>
+						<dd>{people.join(', ')}</dd>
+					{/if}
+					<dt class="text-muted-foreground">Work so far</dt>
+					<dd>{runs} {runs === 1 ? 'run' : 'runs'}</dd>
+				</dl>
+				{#if c.closeReason}
+					<p class="mt-2.5 border-l-2 pl-3 text-[13px] leading-5 italic">{c.closeReason}</p>
+				{/if}
+			</section>
+
+			<!-- The file: everything that happened, one line per run, in the open beside the story
+			     instead of a folded block at its foot (the run's page carries the transcript). -->
+			<section aria-label="The file">
+				<p class="text-sm leading-5 font-semibold">The file</p>
+				<div class="mt-2 flex flex-col">
+					{#each days as d (d.day)}
+						<h3
+							class="mt-3 mb-0.5 text-[11px] leading-[14px] font-semibold tracking-[0.06em] text-muted-foreground uppercase"
+						>
+							{d.day}
+						</h3>
 						{#each d.lines as l, i (l.at + i)}
-							<li
-								class="grid grid-cols-[3rem_minmax(0,1fr)] gap-x-3 border-b border-border/60 py-1.5"
+							<p
+								class="grid grid-cols-[3.2rem_minmax(0,1fr)] gap-x-2 border-b border-border/60 py-1.5 text-[12.5px] leading-5"
 							>
 								<time
 									datetime={l.at}
@@ -459,54 +555,11 @@
 										</a>
 									{/if}
 								</span>
-							</li>
+							</p>
 						{/each}
-					</ol>
-				{/each}
-			</details>
-		</div>
-
-		<aside
-			aria-label="About the case"
-			class="flex min-w-0 flex-[1_1_16rem] flex-col gap-3 lg:sticky lg:top-40 lg:max-w-80"
-		>
-			<p class="text-sm leading-5 font-semibold">This case</p>
-			<dl class="grid grid-cols-[5.75rem_minmax(0,1fr)] gap-x-3 gap-y-2.5 text-[13px] leading-5">
-				<dt class="text-muted-foreground">Status</dt>
-				<dd class="first-letter:uppercase">
-					{c.status === 'closed' ? 'Closed' : c.state === 'done' ? 'Done' : c.summary}
-				</dd>
-				<dt class="text-muted-foreground">Opened</dt>
-				<dd>{formatDateTime(c.createdAt)}{c.createdBy ? `, by ${c.createdBy}` : ', by Zunft'}</dd>
-				{#if c.endedAt}
-					<dt class="text-muted-foreground">{c.status === 'closed' ? 'Closed' : 'Done'}</dt>
-					<dd>{formatDateTime(c.endedAt)}{c.closedBy ? `, by ${c.closedBy}` : ''}</dd>
-				{/if}
-				<dt class="text-muted-foreground">Repositories</dt>
-				<dd class="[overflow-wrap:anywhere]">{c.repos.join(', ') || '–'}</dd>
-				{#if people.length}
-					<dt class="text-muted-foreground">People</dt>
-					<dd>{people.join(', ')}</dd>
-				{/if}
-				<dt class="text-muted-foreground">Work so far</dt>
-				<dd>{runs} {runs === 1 ? 'run' : 'runs'}</dd>
-			</dl>
-			{#if c.closeReason}
-				<p class="border-l-2 pl-3 text-[13px] leading-5 italic">{c.closeReason}</p>
-			{/if}
-			<a
-				href="#happened"
-				onclick={(e) => {
-					e.preventDefault();
-					if (log) {
-						log.open = true;
-						log.scrollIntoView({ block: 'start', behavior: 'smooth' });
-					}
-				}}
-				class="border-t pt-3 text-[13px] font-medium text-primary hover:underline"
-			>
-				Everything that happened
-			</a>
+					{/each}
+				</div>
+			</section>
 		</aside>
 	</div>
 {:else if query.isError}
