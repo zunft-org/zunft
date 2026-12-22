@@ -22,8 +22,9 @@ import (
 // QA's review of a person's pull request stays current (D146). An engineer acks the first one
 // before it is posted. After that Zunft reviews new commits on its own and rewrites the review
 // that is on GitHub, without another ack; while the new review is made, the review says so. A
-// review is always of its request's head: commits pushed while one runs are reviewed after it,
-// which the sweep sees to, as it does to a review that failed or was held back.
+// review is always of its request's head: commits pushed while one runs stop it (D151), and the
+// head the sweep sees to is the one that is next, as it is for a review that failed or was held
+// back.
 
 // ownChange is why a pull request isn't reviewed on GitHub: QA saw its head before the ack.
 const ownChange = "it carries a task's change, which QA reviewed before the ack"

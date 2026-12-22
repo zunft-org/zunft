@@ -157,14 +157,20 @@ func (s *Service) pullRequest(ctx context.Context, e *github.PullRequestEvent) (
 		return "", err
 	}
 	// A pull request that ended — merged, or closed without merging — retires the pending posts
-	// of its review: nothing is left to post them on (D131).
-	if row.State != enum.PullOpen && row.ReviewRequestID != nil && s.outbox != nil {
+	// of its review: nothing is left to post them on (D131). A review of it that is still being
+	// made stops too: nothing can be posted on it, and there is no head to review (D151).
+	if row.State != enum.PullOpen && row.ReviewRequestID != nil {
 		ended := "closed without merging"
 		if row.State == enum.PullMerged {
 			ended = "merged"
 		}
-		reason := fmt.Sprintf("pull request #%d %s", row.Number, ended)
-		if err := s.outbox.WithdrawReviewPosts(ctx, *row.ReviewRequestID, reason); err != nil {
+		if s.outbox != nil {
+			reason := fmt.Sprintf("pull request #%d %s", row.Number, ended)
+			if err := s.outbox.WithdrawReviewPosts(ctx, *row.ReviewRequestID, reason); err != nil {
+				return "", err
+			}
+		}
+		if err := s.qa.StopBecauseEnded(ctx, row.ID, ended); err != nil {
 			return "", err
 		}
 	}
@@ -194,7 +200,12 @@ func (s *Service) pullRequest(ctx context.Context, e *github.PullRequestEvent) (
 		Title: p.GetTitle(), Description: p.GetBody(), Base: p.GetBase().GetRef(), Head: p.GetHead().GetSHA(),
 	})
 	if errors.Is(err, qa.ErrReviewRunning) {
-		return fmt.Sprintf("#%d %s: QA reviews it once its running review ends", row.Number, action), nil
+		// The commits moved on while QA reviewed the last ones: their review stops here, and the
+		// sweep reviews the head (D151).
+		if err := s.qa.StopForNewHead(ctx, row.ID); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("#%d %s: QA's review of the last commits is stopped; the new head is reviewed", row.Number, action), nil
 	}
 	var invalid *core.ValidationError
 	if errors.As(err, &invalid) {

@@ -139,8 +139,9 @@ func (s *Service) CreateReviewRequest(ctx context.Context, by core.User, in Revi
 	return s.ReviewRequest(ctx, id)
 }
 
-// ErrReviewRunning: a review of the pull request is still running. It ends first; the head is
-// reviewed after it (D146).
+// ErrReviewRunning: a review of the pull request is still running. Nothing else starts while it
+// runs, and nothing changes the commit under review: a push stops it on the spot (D151), and
+// who asks again reviews the head after it (D146).
 var ErrReviewRunning = core.Invalid("A review of this pull request is running.")
 
 // ReviewPull reviews a pull request on GitHub (step 5b): with a new review request the first
@@ -207,6 +208,93 @@ func (s *Service) ReviewPull(ctx context.Context, pullID uuid.UUID, in ReviewReq
 		return s.queue.EnqueueReviewStart(ctx, tx, rr.ID, uuid.Nil, now)
 	})
 	return out, err
+}
+
+// newHeadActor is Zunft as the one who stops a review whose pull request got new commits (D151).
+var newHeadActor = core.Actor{Kind: "system", ID: "new-commits", Name: "New commits on the pull request"}
+
+// endedActor is Zunft as the one who stops a review whose pull request ended, merged or closed (D151).
+var endedActor = core.Actor{Kind: "system", ID: "pull-request-ended", Name: "The pull request ended"}
+
+// StopForNewHead stops the running review of a pull request whose commits moved on, so the new
+// head is reviewed instead of finishing a review of commits nobody will merge: its result would
+// be dropped at the proposal anyway (D146). A review in parts ends as a whole, like a person
+// cancelling it; a review queued but not started ends with nothing spent. The sweep starts the
+// new review at the head. Nothing is stopped when no review runs or the pull request has no
+// review request.
+func (s *Service) StopForNewHead(ctx context.Context, pullID uuid.UUID) error {
+	return s.stopReview(ctx, pullID, newHeadActor, "New commits came to the pull request: the review of the last head is stopped, and the new head is reviewed next.")
+}
+
+// StopBecauseEnded stops the running review of a pull request that ended, merged or closed: its
+// result can't be posted (D131) and no head is reviewed again, so it would only run to its end
+// and be dropped at the proposal. ended is "merged" or "closed without merging", what the pull
+// request became.
+func (s *Service) StopBecauseEnded(ctx context.Context, pullID uuid.UUID, ended string) error {
+	return s.stopReview(ctx, pullID, endedActor, "The pull request "+ended+": its review is stopped.")
+}
+
+// stopReview stops the queued or running review of a pull request as by, with why as the runs'
+// reason. It locks the pull request's row and does nothing when no review of it runs.
+func (s *Service) stopReview(ctx context.Context, pullID uuid.UUID, by core.Actor, why string) error {
+	return dbq.InTx(ctx, s.pool, func(tx pgx.Tx, q *dbq.Queries) error {
+		pr, err := q.LockPullRequest(ctx, pullID)
+		if err != nil {
+			return core.NotFound(err)
+		}
+		rrID := pr.ReviewRequestID
+		if rrID == nil {
+			return nil
+		}
+		stopped := 0
+		stop := func(id uuid.UUID) error {
+			if _, err := q.CancelRun(ctx, dbq.CancelRunParams{ID: id, Error: why}); err != nil {
+				if errors.Is(err, pgx.ErrNoRows) {
+					return nil // the run ended meanwhile
+				}
+				return err
+			}
+			stopped++
+			return nil
+		}
+		// A review in parts ends as a whole, like a person cancelling it (CancelSplit).
+		if c, err := q.LatestSplitForRequest(ctx, rrID); err == nil && c.Status == enum.SplitRunning {
+			if err := q.FinishSplit(ctx, dbq.FinishSplitParams{ID: c.ID, Status: enum.SplitCancelled, Error: why}); err != nil {
+				return err
+			}
+			if err := core.WriteAudit(ctx, q, by, "split.cancel", c.ID.String(), map[string]any{"pullRequest": pr.Number}); err != nil {
+				return err
+			}
+			ids, err := q.ActiveSplitRuns(ctx, c.ID)
+			if err != nil {
+				return err
+			}
+			for _, id := range ids {
+				if err := stop(id); err != nil {
+					return err
+				}
+			}
+		} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		// The request's own run, and a review queued but not started yet.
+		owns, err := q.RunsForReviewRequest(ctx, rrID)
+		if err != nil {
+			return err
+		}
+		for _, r := range owns {
+			switch r.Status {
+			case enum.RunQueued, enum.RunRunning:
+				if err := stop(r.ID); err != nil {
+					return err
+				}
+			}
+		}
+		if stopped > 0 {
+			return core.WriteAudit(ctx, q, by, "review_request.stop", rrID.String(), map[string]any{"pullRequest": pr.Number, "runs": stopped})
+		}
+		return nil
+	})
 }
 
 // ReviewAgain reviews a review request again. Like the first time, the worker plans it.

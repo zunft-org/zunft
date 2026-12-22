@@ -97,7 +97,7 @@ Each such change is checked and reviewed by QA like any other, and is pushed onl
 - While the new review is made, the review on GitHub says so, with the earlier one folded below; for a review in parts it shows how far it is.
 - The new review replaces the text in place, so a pull request has one review by Zunft, not one per push. GitHub can't move a review's comments on lines, so the comments of a later review are in its text, each with a link to its line; the first review's comments on lines stay, and GitHub marks those whose lines changed as outdated.
 - GitHub tells nobody of an edit. So when the new review has comments or names missing tests, Zunft adds one short comment that links to it, which GitHub notifies people of. It takes away its comment for the commits before, so a pull request carries one at most; a review with nothing to act on leaves none.
-- A review is of the commit it started at. Commits pushed while it runs are reviewed after it.
+- A review is of the commit it started at. Commits pushed while it runs stop it, so the new head is reviewed; a pull request that is merged or closed stops its review too.
 - Without your ack of a first review, nothing is posted: a review of new commits waits like the first, which it replaces.
 
 The price: nobody reads the later reviews before they are on GitHub, and your edits to the first one aren't carried over.

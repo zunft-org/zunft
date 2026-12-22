@@ -194,31 +194,56 @@ func TestNewCommitsAreReviewedAndTheReviewIsRewritten(t *testing.T) {
 	has(t, e.onGitHub(t), []string{"The cents are shown now."}, "is reviewing")
 }
 
-// A review is always of the commit it started at. Commits pushed while it runs don't start a
-// second one: its result isn't posted, and the head is reviewed after it.
-func TestCommitsPushedDuringAReviewAreReviewedAfterIt(t *testing.T) {
+// A pull request that is merged while QA reviews it stops the review: nothing can be posted on
+// it, and there is no head to review after it.
+func TestAMergeStopsTheReviewOfThePullRequest(t *testing.T) {
 	e := setup(t)
 	ctx := t.Context()
 	rrID, _ := e.posted(t)
-	second := e.theyPush(t, "cents.go")
+	e.theyPush(t, "cents.go")
+	run := e.qaStarts(t, rrID)
+	if err := e.gh.SetPull(reviewOwner, reviewRepo, 1, "merged"); err != nil {
+		t.Fatal(err)
+	}
+	e.q.handled(t, e.svc)
+	if r, _ := e.runs.Runs.Run(ctx, run); r.Status != enum.RunCancelled {
+		t.Fatalf("the review of the merged pull request is %s, want it stopped: %+v", r.Status, r)
+	}
+	if len(e.q.reviews) != 2 {
+		t.Fatalf("the merge started a review: %v", e.q.reviews)
+	}
+	// The sweep does nothing for it either: it is not open.
+	if err := e.svc.Reviews(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.q.reviews) != 2 {
+		t.Fatalf("the sweep started a review of the merged pull request: %v", e.q.reviews)
+	}
+}
+
+// A review is always of the commit it started at, and commits pushed while it runs stop it: the
+// review is of a commit nobody will merge, and its result would be dropped at the proposal. The
+// head is reviewed next, when the sweep starts it.
+func TestCommitsPushedDuringAReviewStopItAndTheHeadIsReviewed(t *testing.T) {
+	e := setup(t)
+	ctx := t.Context()
+	rrID, _ := e.posted(t)
+	e.theyPush(t, "cents.go")
 	run := e.qaStarts(t, rrID)
 	third := e.theyPush(t, "more.go")
 	if len(e.q.reviews) != 2 {
 		t.Fatalf("a push started a second review beside the running one: %v", e.q.reviews)
 	}
-	if rr, _ := e.runs.QA.ReviewRequest(ctx, rrID); rr.Head != second {
-		t.Fatalf("the running review's commit changed under it: %s, want %s", rr.Head, second)
+	if r, _ := e.runs.Runs.Run(ctx, run); r.Status != enum.RunCancelled {
+		t.Fatalf("the review of the last commits is %s, want it stopped: %+v", r.Status, r)
 	}
 	has(t, e.onGitHub(t), []string{"Zunft's QA is reviewing the new commits", "Now at `" + third[:8] + "`."})
-	if it := e.qaHandsIn(t, rrID, run, "Of the second commit."); it != nil {
-		t.Fatalf("a review of commits that aren't the head any more was proposed: %+v", it)
-	}
-	// The sweep starts QA on the head.
+	// The sweep starts QA on the head; the stopped review leaves none behind.
 	if err := e.svc.Reviews(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if len(e.q.reviews) != 3 {
-		t.Fatalf("the head wasn't reviewed after the running review: %v", e.q.reviews)
+		t.Fatalf("the head wasn't reviewed after the review was stopped: %v", e.q.reviews)
 	}
 	if rr, _ := e.runs.QA.ReviewRequest(ctx, rrID); rr.Head != third {
 		t.Fatalf("the review request is at %s, want the head %s", rr.Head, third)
