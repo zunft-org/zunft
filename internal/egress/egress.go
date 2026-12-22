@@ -5,6 +5,7 @@ package egress
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"math"
 	"net/url"
@@ -249,9 +250,9 @@ func (c *Checker) publishable(ctx context.Context, text string, ours []Term) Che
 	return ch
 }
 
-// encodedData returns a path segment or query word that looks like encoded data: base64 and
-// the like mix upper case, lower case and digits, which slugs, words and versions don't; long
-// hex beyond a commit hash; or anything long and random.
+// encodedData returns a path segment or query word that looks like encoded data: a long
+// stretch of alphanumerics that mixes upper case, lower case and digits, base64 that decodes
+// to text, long hex beyond a commit hash, or anything long and random.
 func encodedData(u *url.URL) string {
 	parts := strings.Split(u.Path, "/")
 	for _, vs := range u.Query() {
@@ -267,23 +268,83 @@ func encodedData(u *url.URL) string {
 	return ""
 }
 
-// looksEncoded: base64 and the like mix upper case, lower case and digits, which slugs, words
-// and versions don't; long hex beyond a commit hash; or anything long and random.
+// looksEncoded reports whether a path segment or query word is encoded data. Four signals,
+// each decided on what a run — a maximal stretch of letters and digits — says:
+//
+//   - a run that mixes upper case, lower case and digits is base64-like; slugs, words and
+//     versions don't read that way once "." and "-" split them apart, so only runs that mix
+//     all three count, and at least 16 characters of such runs show a blob ("CHANGELOG-1.36.md"
+//     is a word, a version and an extension; "c2VjcmV0LXRva2Vu" is a blob);
+//   - more than 40 hex characters is beyond a commit hash;
+//   - a run of at least 24 characters with high entropy is long and random;
+//   - a run that decodes as base64 to plain printable text is encoded data, unless it reads as
+//     ordinary words ("SecurityAdvisory", "throughout"), and hex and mixed-case names decode to
+//     binary and spare themselves.
 func looksEncoded(p string) bool {
-	var upper, lower, digit bool
+	var u, l, d bool
+	mixed, encoded := 0, false
+	random := false
+	runLen, start := 0, 0 // start is the byte offset of the current alphanumeric run
 	hexRun, maxHex := 0, 0
-	for _, r := range p {
-		upper = upper || unicode.IsUpper(r)
-		lower = lower || unicode.IsLower(r)
-		digit = digit || unicode.IsDigit(r)
-		if strings.ContainsRune("0123456789abcdefABCDEF", r) {
-			hexRun++
-			maxHex = max(maxHex, hexRun)
+	flush := func(end int) {
+		if u && l && d {
+			mixed += runLen
+		}
+		if runLen >= 24 && entropy(p[start:end]) > 4.3 {
+			random = true
+		}
+		if runLen >= 10 && !allWords(p[start:end]) && base64Text(p[start:end]) {
+			encoded = true
+		}
+		runLen, u, l, d = 0, false, false, false
+	}
+	for i, r := range p {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			if runLen == 0 {
+				start = i
+			}
+			runLen++
+			u = u || unicode.IsUpper(r)
+			l = l || unicode.IsLower(r)
+			d = d || unicode.IsDigit(r)
+			if strings.ContainsRune("0123456789abcdefABCDEF", r) {
+				hexRun++
+				maxHex = max(maxHex, hexRun)
+			} else {
+				hexRun = 0
+			}
 		} else {
+			flush(i)
 			hexRun = 0
 		}
 	}
-	return (len(p) >= 16 && upper && lower && digit) || maxHex > 40 || (len(p) >= 24 && entropy(p) > 4.3)
+	flush(len(p))
+	return mixed >= 16 || maxHex > 40 || random || encoded
+}
+
+// base64Text reports whether s decodes as base64 to at least 6 printable bytes, under any of
+// the standard and URL-safe encodings, with or without padding. Ordinary hex and proper nouns
+// decode to binary and return false; a blob whose bytes read as text is encoded data.
+func base64Text(s string) bool {
+	for _, enc := range []*base64.Encoding{
+		base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding,
+	} {
+		b, err := enc.DecodeString(s)
+		if err != nil || len(b) < 6 || !allPrintable(b) {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+func allPrintable(b []byte) bool {
+	for _, c := range b {
+		if (c < 0x20 || c > 0x7e) && c != '\n' && c != '\r' && c != '\t' {
+			return false
+		}
+	}
+	return true
 }
 
 // entropy is the Shannon entropy of s in bits per character.

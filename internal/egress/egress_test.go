@@ -113,7 +113,13 @@ func TestAddress(t *testing.T) {
 	}{
 		{"https://pkg.go.dev/context#WithTimeout", true},
 		{"https://github.com/kubernetes/kubernetes/blob/4b2f1c0e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c/go.mod", true}, // a commit hash
+		{"https://github.com/kubernetes/kubernetes/blob/master/CHANGELOG/CHANGELOG-1.36.md?plain=1", true},      // a word, a version, an extension
+		{"https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.36/index.html", true},                // a version, not encoded data
+		{"https://www.cve.org/CVE-2024-12345", true},                                                            // a CVE id, not a blob
+		{"https://example.com/security/SecurityAdvisory-2024-12345.md", true},                                   // a word, a year, an extension
+		{"https://github.com/google/go-containerregistry/pkg/v1", true},                                         // short segments
 		{"https://github.com/someone/x/blob/main/c2VjcmV0LXRva2VuLWZvci1wcm9k.md", false},                       // base64
+		{"https://example.com/files/YWJjZGVmZ2g=.md", false},                                                    // base64, no digits, decodes to text
 		{"https://pkg.go.dev/search?q=" + url.QueryEscape("dGhlIHBhc3N3b3JkIGlzIGh1bnRlcjI="), false},
 		{"https://pkg.go.dev/github.com/example-org/billing-api", false}, // an internal module
 	} {

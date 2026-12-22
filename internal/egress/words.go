@@ -52,3 +52,46 @@ func ordinaryWords(name string) bool {
 	}
 	return true
 }
+
+// allWords reports whether s reads as ordinary words when split on upper-case and digit
+// boundaries: "SecurityAdvisory" reads "security advisory", "throughout" is a word, while
+// "c2VjcmV0" doesn't split into words. The encoded-data check uses it to spare names that
+// happen to be valid base64.
+func allWords(s string) bool {
+	var words []string
+	var b strings.Builder
+	prevLower := false
+	appendWord := func() {
+		if b.Len() > 0 {
+			words = append(words, b.String())
+			b.Reset()
+		}
+	}
+	for _, r := range s {
+		switch {
+		case unicode.IsDigit(r):
+			appendWord()
+			prevLower = false
+		case unicode.IsUpper(r):
+			if prevLower {
+				appendWord()
+			}
+			b.WriteRune(unicode.ToLower(r))
+			prevLower = false
+		default:
+			b.WriteRune(r)
+			prevLower = true
+		}
+	}
+	appendWord()
+	if len(words) == 0 {
+		return false
+	}
+	dict := dictionary()
+	for _, w := range words {
+		if !dict[w] {
+			return false
+		}
+	}
+	return true
+}
