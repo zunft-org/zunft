@@ -89,3 +89,17 @@ export function isAgentRole(role: string): boolean {
 export function agentOf(role: string): Agent {
 	return byRole.get(role) ?? { ...byRole.get('engineer')!, role: role as Role, name: role };
 }
+
+/**
+ * The agent markers a repository's card on the map shows above it. The row sits above the card,
+ * which is only as wide as the name, so a long queue of runs must not grow it off the screen: the
+ * first runs get a marker each, the rest only a count (D87).
+ */
+export const mapMarkers = 3;
+
+/** The first `mapMarkers` roles, one marker per run, and how many runs the row doesn't fit. */
+export function markerRow(roles: string[], limit = mapMarkers): { shown: string[]; rest: number } {
+	return roles.length <= limit
+		? { shown: roles, rest: 0 }
+		: { shown: roles.slice(0, limit), rest: roles.length - limit };
+}

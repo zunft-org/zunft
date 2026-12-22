@@ -7,7 +7,7 @@
 	import Minus from '@lucide/svelte/icons/minus';
 	import Maximize from '@lucide/svelte/icons/maximize';
 	import type { CatalogRepo, RepoLink } from '#lib/api/client.js';
-	import { agentOf } from '#lib/agents.js';
+	import { agentOf, markerRow } from '#lib/agents.js';
 	import { kindColor, linkKinds } from '#lib/relations.js';
 	import { layoutMap, type MapLayout } from '#lib/relations-layout.js';
 	import { cn } from '#lib/utils.js';
@@ -321,13 +321,16 @@
 					{@const sel = selected === n.id}
 					{@const repo = byId.get(n.id)}
 					{@const roles = agents.get(n.id) ?? []}
+					{@const row = markerRow(roles)}
 					<g
 						role="button"
 						tabindex="0"
 						aria-label="{n.label}{repo?.findings
 							? `, ${repo.findings} open findings`
 							: ''}{roles.length
-							? `, ${roles.map((r) => agentOf(r).name).join(' and ')} at work`
+							? `, ${row.shown.map((r) => agentOf(r).name).join(' and ')}${
+									row.rest ? ` and ${row.rest} more` : ''
+								} at work`
 							: ''}; show what Zunft knows about it"
 						aria-pressed={sel}
 						class="cursor-pointer outline-none"
@@ -407,7 +410,7 @@
 								</text>
 							</g>
 						{/if}
-						{#each roles as role, i (role + i)}
+						{#each row.shown as role, i (role + i)}
 							{@const agent = agentOf(role)}
 							<!-- An agent at work here right now. -->
 							<g transform="translate({-9 + i * 24} -11)" style="color: var(--agent-{role})">
@@ -429,6 +432,31 @@
 								<agent.icon x="4" y="4" size={14} color="#ffffff" strokeWidth={2.4} />
 							</g>
 						{/each}
+						{#if row.rest}
+							{@const wide = 20 + textWidth(`+${row.rest}`)}
+							<!-- The runs the row doesn't fit: a count of the rest, so a long queue stays on the card. -->
+							<g transform="translate({-9 + row.shown.length * 24} -11)">
+								<rect
+									width={wide}
+									height="22"
+									rx="7"
+									fill="var(--map-node-stroke)"
+									stroke="var(--card)"
+									stroke-width="2"
+								/>
+								<text
+									x={wide / 2}
+									y="15"
+									text-anchor="middle"
+									font-size="11"
+									font-weight="700"
+									fill="#ffffff"
+									font-family={font}
+								>
+									+{row.rest}
+								</text>
+							</g>
+						{/if}
 					</g>
 				{/each}
 			</g>
@@ -460,7 +488,10 @@
 					No open findings
 				{/if}
 				{#if tip.roles.length}
-					· {tip.roles.map((r) => agentOf(r).name).join(', ')} at work
+					{@const row = markerRow(tip.roles)}
+					· {row.shown.map((r) => agentOf(r).name).join(', ')}{row.rest
+						? `, and ${row.rest} more`
+						: ''} at work
 				{/if}
 			</p>
 		</div>
