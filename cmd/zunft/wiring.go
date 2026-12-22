@@ -639,7 +639,7 @@ func modelProxy(cfg config.Config, pool *pgxpool.Pool, store *llm.Store, metrics
 	}
 	host, _ := os.Hostname()
 	schedule := llm.DailySchedule{Day: cfg.LLMMaxConcurrent, Night: cfg.LLMMaxConcurrentNight, From: from, To: to, Loc: loc}
-	gate := llm.NewSharedGate(pool, fmt.Sprintf("%s-%d", host, os.Getpid()), cfg.LLMStartConcurrent, schedule, metrics, log)
+	gate := llm.NewSharedGate(pool, fmt.Sprintf("%s-%d", host, os.Getpid()), cfg.LLMStartConcurrent, schedule, cfg.LLMRateTokensPerSecond, cfg.LLMRateBurstSeconds, metrics, log)
 	proxy, err := llm.NewProxy(llm.ProxyConfig{
 		Upstream: cfg.LLMURL, APIKey: cfg.LLMAPIKey, Model: cfg.LLMModel, EmbeddingModel: cfg.LLMEmbeddingModel,
 		EmbeddingUpstream: cfg.LLMEmbeddingURL, EmbeddingAPIKey: cfg.LLMEmbeddingKey,
@@ -706,5 +706,6 @@ func proxySettings(cfg config.Config) llm.Settings {
 		StartLimit: cfg.LLMStartConcurrent, HardCapDay: cfg.LLMMaxConcurrent, HardCapNight: cfg.LLMMaxConcurrentNight,
 		Night: cfg.Night, TimeZone: cfg.TimeZoneName(),
 		TargetTTFTSeconds: cfg.LLMTargetTTFT.Seconds(), TargetTokensPerSecond: cfg.LLMTargetTokensPerSecond,
+		RateTokensPerSecond: cfg.LLMRateTokensPerSecond, RateBurstSeconds: cfg.LLMRateBurstSeconds,
 	}
 }

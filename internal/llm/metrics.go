@@ -6,15 +6,16 @@ import (
 
 // Metrics are the model-call metrics for Prometheus (and so Mimir), per caller.
 type Metrics struct {
-	calls    *prometheus.CounterVec
-	tokens   *prometheus.CounterVec
-	wait     *prometheus.HistogramVec
-	ttft     *prometheus.HistogramVec
-	duration *prometheus.HistogramVec
-	limit    prometheus.Gauge
-	hardCap  prometheus.Gauge
-	inFlight prometheus.Gauge
-	queued   prometheus.Gauge
+	calls      *prometheus.CounterVec
+	tokens     *prometheus.CounterVec
+	wait       *prometheus.HistogramVec
+	ttft       *prometheus.HistogramVec
+	duration   *prometheus.HistogramVec
+	limit      prometheus.Gauge
+	hardCap    prometheus.Gauge
+	inFlight   prometheus.Gauge
+	queued     prometheus.Gauge
+	rateStalls prometheus.Counter
 }
 
 func NewMetrics(reg prometheus.Registerer) *Metrics {
@@ -39,8 +40,11 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 		hardCap:  prometheus.NewGauge(prometheus.GaugeOpts{Name: "zunft_llm_concurrency_hard_cap", Help: "The hard cap on chat calls at once now."}),
 		inFlight: prometheus.NewGauge(prometheus.GaugeOpts{Name: "zunft_llm_in_flight", Help: "Chat calls running now, across all replicas."}),
 		queued:   prometheus.NewGauge(prometheus.GaugeOpts{Name: "zunft_llm_queued", Help: "Chat calls waiting for a slot, across all replicas."}),
+		rateStalls: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "zunft_llm_rate_cap_stalls_total", Help: "Times the rate cap held back a grant: a call waited while the token bucket was empty (D150).",
+		}),
 	}
-	reg.MustRegister(m.calls, m.tokens, m.wait, m.ttft, m.duration, m.limit, m.hardCap, m.inFlight, m.queued)
+	reg.MustRegister(m.calls, m.tokens, m.wait, m.ttft, m.duration, m.limit, m.hardCap, m.inFlight, m.queued, m.rateStalls)
 	return m
 }
 
@@ -75,4 +79,9 @@ func (m *Metrics) gate(limit, hardCap, running, waiting int) {
 	m.hardCap.Set(float64(hardCap))
 	m.inFlight.Set(float64(running))
 	m.queued.Set(float64(waiting))
+}
+
+// paced counts a grant the rate cap held back (D150).
+func (m *Metrics) paced() {
+	m.rateStalls.Inc()
 }

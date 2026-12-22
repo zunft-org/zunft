@@ -56,6 +56,10 @@ type SharedGate struct {
 	metrics  *Metrics // optional
 	log      *slog.Logger
 
+	// The rate cap (D150): tokens per second chat calls may spend on average, and the bucket's
+	// burst in tokens. 0, 0: no cap; the bucket below is untouched and no row is made.
+	rate, burst float64
+
 	mu      sync.Mutex
 	waiting map[int64]chan struct{} // slot → closed once granted
 	held    map[int64]time.Time     // granted slots this replica still holds, and since when
@@ -63,12 +67,17 @@ type SharedGate struct {
 	limit atomic.Int32 // the limit last seen, for call records
 }
 
-func NewSharedGate(pool *pgxpool.Pool, owner string, start int, schedule Schedule, metrics *Metrics, log *slog.Logger) *SharedGate {
+// NewSharedGate makes the gate; rate is the token rate cap in tokens per second, burstSeconds
+// its burst as seconds' worth of the rate (0: no cap, the deployment's default).
+func NewSharedGate(pool *pgxpool.Pool, owner string, start int, schedule Schedule, rate, burstSeconds float64, metrics *Metrics, log *slog.Logger) *SharedGate {
 	g := &SharedGate{
 		pool: pool, q: dbq.New(pool), owner: owner, start: start, aging: AgingStep, schedule: schedule, metrics: metrics, log: log,
 		waiting: map[int64]chan struct{}{}, held: map[int64]time.Time{},
 	}
 	g.limit.Store(int32(start))
+	if rate > 0 {
+		g.rate, g.burst = rate, rate*burstSeconds
+	}
 	return g
 }
 
@@ -154,6 +163,11 @@ func (g *SharedGate) release(ctx context.Context, id int64, s Sample) error {
 				}
 				st.adaptive = next
 			}
+			if s.Tokens > 0 {
+				if err := g.spend(ctx, q, s.Tokens); err != nil {
+					return err
+				}
+			}
 		}
 		return g.grant(ctx, q, st)
 	})
@@ -216,6 +230,60 @@ func (g *SharedGate) setLimit(ctx context.Context, q *dbq.Queries, st gateState,
 	return q.InsertLLMLimitChange(ctx, dbq.InsertLLMLimitChangeParams{LimitValue: int32(next), HardCap: int32(st.hardCap), Reason: reason})
 }
 
+// spend charges the rate cap a finished call's tokens: its balance drops, but never below one
+// burst of debt, so a burst of calls can't postpone every later call forever (D150). The
+// bucket's row is made by the first refill; a capped deployment whose row is missing anyway
+// has nothing to spend.
+func (g *SharedGate) spend(ctx context.Context, q *dbq.Queries, cost int) error {
+	b, err := q.GetLLMBucket(ctx)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return q.SpendLLMBucket(ctx, spendBucket(b.Tokens, cost, g.burst))
+}
+
+// allow refills the rate cap's bucket and reports the balance now: positive when a new call
+// may start. A call blocked here waits at its slot, as one that waits for a slot does.
+func (g *SharedGate) allow(ctx context.Context, q *dbq.Queries) (float64, error) {
+	now := time.Now()
+	b, err := q.GetLLMBucket(ctx)
+	if errors.Is(err, pgx.ErrNoRows) {
+		if err := q.InitLLMBucket(ctx, g.burst); err != nil {
+			return 0, err
+		}
+		return g.burst, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	tokens, at := refillBucket(b.Tokens, g.rate, g.burst, b.RefilledAt, now)
+	if tokens != b.Tokens || !at.Equal(b.RefilledAt) {
+		if err := q.RefillLLMBucket(ctx, dbq.RefillLLMBucketParams{Tokens: tokens, RefilledAt: at}); err != nil {
+			return 0, err
+		}
+	}
+	return tokens, nil
+}
+
+// refillBucket is the rate cap's refill rule (D150): the balance grows by the rate times the
+// time since it was last refilled, at most the bucket's size. A negative balance (debt from a
+// burst) climbs to zero before any burst becomes spendable again. at is the moment the
+// returned balance counts from; a clock moved backwards changes nothing.
+func refillBucket(balance, rate, burst float64, since, now time.Time) (tokens float64, at time.Time) {
+	dt := max(0.0, now.Sub(since).Seconds())
+	return min(burst, balance+rate*dt), now
+}
+
+// spendBucket is the rate cap's spending rule: a finished call takes its tokens out of the
+// balance, but the balance never drops below one burst of debt; the debt is what refill (above)
+// repays, and it bounds how long a spend beyond the average can stall the next call.
+func spendBucket(balance float64, cost int, burst float64) float64 {
+	return max(-burst, balance-float64(cost))
+}
+
 // grant expires dead replicas' slots and fills free slots. Lock held.
 func (g *SharedGate) grant(ctx context.Context, q *dbq.Queries, st gateState) error {
 	if _, err := q.ExpireLLMSlots(ctx); err != nil {
@@ -230,10 +298,32 @@ func (g *SharedGate) grant(ctx context.Context, q *dbq.Queries, st gateState) er
 	if err != nil {
 		return err
 	}
+	free := int32(limitNow) - counts.Running
+	if g.rate > 0 && free > 0 {
+		tokens, err := g.allow(ctx, q)
+		if err != nil {
+			return err
+		}
+		if tokens <= 0 {
+			free = 0 // the rate cap is empty; waiting calls stay queued until it refills
+			if counts.Waiting > 0 {
+				// A grant the cap held back: count it, so the capacity page and Grafana can
+				// show whether the cap is doing anything (D150).
+				if g.metrics != nil {
+					g.metrics.paced()
+				}
+				if err := q.StallLLMBucket(ctx); err != nil {
+					return err
+				}
+			}
+		} else if float64(free) > tokens {
+			free = max(int32(tokens), 1) // a positive balance, however small, lets one call start
+		}
+	}
 	if g.metrics != nil {
 		g.metrics.gate(limitNow, st.hardCap, int(counts.Running), int(counts.Waiting))
 	}
-	granted, err := q.GrantLLMSlots(ctx, dbq.GrantLLMSlotsParams{Free: int32(limitNow) - counts.Running, AgeSeconds: g.aging.Seconds()})
+	granted, err := q.GrantLLMSlots(ctx, dbq.GrantLLMSlotsParams{Free: free, AgeSeconds: g.aging.Seconds()})
 	if err != nil || len(granted) == 0 {
 		return err
 	}

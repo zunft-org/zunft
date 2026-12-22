@@ -435,6 +435,12 @@
           "since": {
             "format": "date-time",
             "type": "string"
+          },
+          "tokensPerSecond": {
+            "items": {
+              "$ref": "#/components/schemas/TokenBucket"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -443,7 +449,8 @@
           "since",
           "callers",
           "limits",
-          "recent"
+          "recent",
+          "tokensPerSecond"
         ],
         "type": "object"
       },
@@ -3033,6 +3040,14 @@
             "format": "int64",
             "type": "integer"
           },
+          "bucket": {
+            "format": "double",
+            "type": "number"
+          },
+          "burst": {
+            "format": "double",
+            "type": "number"
+          },
           "hardCap": {
             "format": "int64",
             "type": "integer"
@@ -3056,6 +3071,10 @@
           "stale": {
             "type": "boolean"
           },
+          "stalls": {
+            "format": "int64",
+            "type": "integer"
+          },
           "updatedAt": {
             "format": "date-time",
             "type": "string"
@@ -3069,7 +3088,10 @@
           "inFlight",
           "queued",
           "updatedAt",
-          "stale"
+          "stale",
+          "bucket",
+          "burst",
+          "stalls"
         ],
         "type": "object"
       },
@@ -5810,6 +5832,14 @@
             "description": "e.g. 22:00-06:00",
             "type": "string"
           },
+          "rateBurstSeconds": {
+            "format": "double",
+            "type": "number"
+          },
+          "rateTokensPerSecond": {
+            "format": "double",
+            "type": "number"
+          },
           "startLimit": {
             "format": "int64",
             "type": "integer"
@@ -5841,7 +5871,9 @@
           "night",
           "timeZone",
           "targetTtftSeconds",
-          "targetTokensPerSecond"
+          "targetTokensPerSecond",
+          "rateTokensPerSecond",
+          "rateBurstSeconds"
         ],
         "type": "object"
       },
@@ -6766,6 +6798,30 @@
           "prefix",
           "createdAt",
           "expiresAt"
+        ],
+        "type": "object"
+      },
+      "TokenBucket": {
+        "additionalProperties": false,
+        "properties": {
+          "outputTokens": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "promptTokens": {
+            "description": "Input tokens the endpoint reported, cache hits included",
+            "format": "int64",
+            "type": "integer"
+          },
+          "time": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "time",
+          "promptTokens",
+          "outputTokens"
         ],
         "type": "object"
       },

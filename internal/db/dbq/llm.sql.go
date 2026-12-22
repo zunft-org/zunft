@@ -80,6 +80,24 @@ func (q *Queries) ExpireLLMSlots(ctx context.Context) (int64, error) {
 	return result.RowsAffected(), nil
 }
 
+const getLLMBucket = `-- name: GetLLMBucket :one
+SELECT id, tokens, refilled_at, stalls FROM llm_bucket WHERE id = 1
+`
+
+// The token bucket's balance and when it was last refilled; no row when the rate cap has
+// never been used.
+func (q *Queries) GetLLMBucket(ctx context.Context) (LlmBucket, error) {
+	row := q.db.QueryRow(ctx, getLLMBucket)
+	var i LlmBucket
+	err := row.Scan(
+		&i.ID,
+		&i.Tokens,
+		&i.RefilledAt,
+		&i.Stalls,
+	)
+	return i, err
+}
+
 const getLLMGate = `-- name: GetLLMGate :one
 SELECT g.id, g.adaptive_limit, g.hard_cap, g.night, g.updated_at, (now() - g.updated_at > interval '1 minute')::bool AS stale FROM llm_gate g WHERE g.id = 1
 `
@@ -166,6 +184,16 @@ func (q *Queries) GrantedLLMSlots(ctx context.Context, ids []int64) ([]int64, er
 		return nil, err
 	}
 	return items, nil
+}
+
+const initLLMBucket = `-- name: InitLLMBucket :exec
+INSERT INTO llm_bucket (id, tokens, refilled_at) VALUES (1, $1, now())
+ON CONFLICT (id) DO NOTHING
+`
+
+func (q *Queries) InitLLMBucket(ctx context.Context, tokens float64) error {
+	_, err := q.db.Exec(ctx, initLLMBucket, tokens)
+	return err
 }
 
 const initLLMGate = `-- name: InitLLMGate :exec
@@ -290,6 +318,45 @@ func (q *Queries) LLMLimitChangesSince(ctx context.Context, since time.Time) ([]
 			&i.HardCap,
 			&i.Reason,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lLMTokensPerSecond = `-- name: LLMTokensPerSecond :many
+SELECT
+	to_timestamp((floor(extract(epoch FROM started_at) / 300)) * 300)::timestamptz AS bucket,
+	coalesce(sum(prompt_tokens), 0)::bigint AS prompt_tokens,
+	coalesce(sum(output_tokens), 0)::bigint AS output_tokens
+FROM llm_calls
+WHERE started_at >= $1
+GROUP BY bucket
+ORDER BY bucket
+`
+
+type LLMTokensPerSecondRow struct {
+	Bucket       time.Time
+	PromptTokens int64
+	OutputTokens int64
+}
+
+// Tokens the proxy spent per five-minute bucket since a point in time, for the capacity
+// page's tokens-per-second line: prompt and output, every endpoint.
+func (q *Queries) LLMTokensPerSecond(ctx context.Context, since time.Time) ([]LLMTokensPerSecondRow, error) {
+	rows, err := q.db.Query(ctx, lLMTokensPerSecond, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LLMTokensPerSecondRow{}
+	for rows.Next() {
+		var i LLMTokensPerSecondRow
+		if err := rows.Scan(&i.Bucket, &i.PromptTokens, &i.OutputTokens); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -437,6 +504,38 @@ func (q *Queries) RecentLLMCalls(ctx context.Context, maxRows int32) ([]LlmCall,
 		return nil, err
 	}
 	return items, nil
+}
+
+const refillLLMBucket = `-- name: RefillLLMBucket :exec
+UPDATE llm_bucket SET tokens = $1, refilled_at = $2 WHERE id = 1
+`
+
+type RefillLLMBucketParams struct {
+	Tokens     float64
+	RefilledAt time.Time
+}
+
+func (q *Queries) RefillLLMBucket(ctx context.Context, arg RefillLLMBucketParams) error {
+	_, err := q.db.Exec(ctx, refillLLMBucket, arg.Tokens, arg.RefilledAt)
+	return err
+}
+
+const spendLLMBucket = `-- name: SpendLLMBucket :exec
+UPDATE llm_bucket SET tokens = $1 WHERE id = 1
+`
+
+func (q *Queries) SpendLLMBucket(ctx context.Context, tokens float64) error {
+	_, err := q.db.Exec(ctx, spendLLMBucket, tokens)
+	return err
+}
+
+const stallLLMBucket = `-- name: StallLLMBucket :exec
+UPDATE llm_bucket SET stalls = stalls + 1 WHERE id = 1
+`
+
+func (q *Queries) StallLLMBucket(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, stallLLMBucket)
+	return err
 }
 
 const touchLLMSlots = `-- name: TouchLLMSlots :exec

@@ -91,6 +91,10 @@
 				{/if}
 				The limit grows while calls are fast and every slot is busy, and halves when a call is slow or
 				fails.
+				{#if settings.rateTokensPerSecond > 0}
+					<br />Rate cap: bucket at {formatTokens(gate.bucket)} of {formatTokens(gate.burst)} —
+					{gate.stalls} grants held back so far.
+				{/if}
 			</p>
 		{/if}
 	</section>
@@ -109,6 +113,7 @@
 						current={gate && !gate.stale ? gate : null}
 						night={settings.night}
 						timeZone={settings.timeZone}
+						tokens={data.tokensPerSecond}
 					/>
 					{#if data.limits.length}
 						<details class="text-sm">
@@ -166,6 +171,14 @@
 						</dd>
 						<dt class="text-muted-foreground">Starts at</dt>
 						<dd>{settings.startLimit} calls at once</dd>
+						<dt class="text-muted-foreground">Rate cap</dt>
+						<dd>
+							{#if settings.rateTokensPerSecond > 0}
+								{formatTokens(settings.rateTokensPerSecond)} tokens/s, burst {settings.rateBurstSeconds}s
+							{:else}
+								off
+							{/if}
+						</dd>
 						<dt class="text-muted-foreground">Slow means</dt>
 						<dd>
 							first token after {settings.targetTtftSeconds} s, or under

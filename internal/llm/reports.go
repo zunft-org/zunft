@@ -27,6 +27,10 @@ type Settings struct {
 	TimeZone              string  `json:"timeZone" doc:"IANA name, e.g. Europe/Berlin; empty when unknown"`
 	TargetTTFTSeconds     float64 `json:"targetTtftSeconds"`
 	TargetTokensPerSecond float64 `json:"targetTokensPerSecond"`
+	// The token rate cap (D150): tokens per second on average, and the burst as seconds' worth.
+	// 0: no cap.
+	RateTokensPerSecond float64 `json:"rateTokensPerSecond"`
+	RateBurstSeconds    float64 `json:"rateBurstSeconds"`
 }
 
 // UpstreamHost shows where the model is without exposing credentials or paths.
@@ -50,6 +54,12 @@ type GateStatus struct {
 	UpdatedAt     time.Time `json:"updatedAt"`
 	// No update for a minute: no server replica runs the proxy.
 	Stale bool `json:"stale"`
+	// The rate cap's bucket (D150), when a rate is set and the bucket exists: its balance now
+	// (negative: debt), its burst, and stalls, how many grants it has held back so far. A
+	// balance of 0 with stalls growing means the cap is throttling.
+	Bucket float64 `json:"bucket"`
+	Burst  float64 `json:"burst"`
+	Stalls int64   `json:"stalls"`
 }
 
 type CallerUsage struct {
@@ -102,6 +112,16 @@ type Capacity struct {
 	Callers  []CallerUsage `json:"callers"`
 	Limits   []LimitChange `json:"limits" doc:"Limit changes since 'since', starting with the value in force then"`
 	Recent   []RecentCall  `json:"recent"`
+	// TokensPerSecond is the proxy's spend in tokens per second, bucketed every five minutes,
+	// for the capacity page's chart.
+	TokensPerSecond []TokenBucket `json:"tokensPerSecond"`
+}
+
+// TokenBucket is one five-minute bucket of the proxy's spend (D150).
+type TokenBucket struct {
+	Time         time.Time `json:"time"`
+	PromptTokens int64     `json:"promptTokens" doc:"Input tokens the endpoint reported, cache hits included"`
+	OutputTokens int64     `json:"outputTokens"`
 }
 
 // Reports reads what the proxy recorded.
@@ -117,7 +137,7 @@ func NewReports(pool *pgxpool.Pool, settings Settings) *Reports {
 // Capacity reports the last 24 hours.
 func (r *Reports) Capacity(ctx context.Context, now time.Time) (Capacity, error) {
 	since := now.Add(-24 * time.Hour)
-	out := Capacity{Settings: r.settings, Since: since, Callers: []CallerUsage{}, Limits: []LimitChange{}, Recent: []RecentCall{}}
+	out := Capacity{Settings: r.settings, Since: since, Callers: []CallerUsage{}, Limits: []LimitChange{}, Recent: []RecentCall{}, TokensPerSecond: []TokenBucket{}}
 
 	g, err := r.q.GetLLMGate(ctx)
 	switch {
@@ -133,6 +153,15 @@ func (r *Reports) Capacity(ctx context.Context, now time.Time) (Capacity, error)
 			Limit: max(1, min(int(g.AdaptiveLimit), int(g.HardCap))), AdaptiveLimit: int(g.AdaptiveLimit),
 			HardCap: int(g.HardCap), Night: g.Night, InFlight: int(counts.Running), Queued: int(counts.Waiting),
 			UpdatedAt: g.UpdatedAt, Stale: g.Stale,
+		}
+	}
+	if out.Gate != nil {
+		out.Gate.Burst = r.settings.RateTokensPerSecond * r.settings.RateBurstSeconds
+		if r.settings.RateTokensPerSecond > 0 {
+			if b, err := r.q.GetLLMBucket(ctx); err == nil {
+				out.Gate.Bucket = b.Tokens
+				out.Gate.Stalls = b.Stalls
+			}
 		}
 	}
 
@@ -168,6 +197,16 @@ func (r *Reports) Capacity(ctx context.Context, now time.Time) (Capacity, error)
 			Endpoint: c.Endpoint, Stream: c.Stream, Status: int(c.Status), Error: c.Error,
 			QueueWaitMs: int(c.QueueWaitMs), TTFTMs: intPtr(c.TtftMs), DurationMs: int(c.DurationMs),
 			PromptTokens: intPtr(c.PromptTokens), OutputTokens: intPtr(c.OutputTokens), Slow: c.Slow,
+		})
+	}
+
+	buckets, err := r.q.LLMTokensPerSecond(ctx, since)
+	if err != nil {
+		return out, err
+	}
+	for _, b := range buckets {
+		out.TokensPerSecond = append(out.TokensPerSecond, TokenBucket{
+			Time: b.Bucket, PromptTokens: b.PromptTokens, OutputTokens: b.OutputTokens,
 		})
 	}
 	return out, nil

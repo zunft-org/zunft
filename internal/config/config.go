@@ -81,6 +81,13 @@ type Config struct {
 	// LLMTargetTTFT or its output comes slower than LLMTargetTokensPerSecond.
 	LLMTargetTTFT            time.Duration `env:"LLM_TARGET_TTFT" envDefault:"10s"`
 	LLMTargetTokensPerSecond float64       `env:"LLM_TARGET_TOKENS_PER_SECOND" envDefault:"15"`
+	// A cap on the model tokens chat calls may spend, to keep Zunft a bounded load on the
+	// model endpoint: on average RateTokensPerSecond, with a burst of RateBurstSeconds
+	// seconds' worth. 0: no cap. The shared bucket lives in Postgres (llm_bucket) and is
+	// refilled and spent by the gate; embeddings and people's ungated calls take no slot, so
+	// they don't count.
+	LLMRateTokensPerSecond float64 `env:"LLM_RATE_TOKENS_PER_SECOND" envDefault:"0"`
+	LLMRateBurstSeconds    float64 `env:"LLM_RATE_BURST_SECONDS" envDefault:"60"`
 
 	// Agent runs: where they execute (kubernetes: a Job per run in its own namespace; docker: a
 	// container per run without internet; process: the runner on this machine, only for working
@@ -291,6 +298,12 @@ func Load() (Config, error) {
 	}
 	if cfg.LLMStartConcurrent < 1 || cfg.LLMMaxConcurrent < 1 || cfg.LLMMaxConcurrentNight < 1 {
 		return cfg, errors.New("ZUNFT_LLM_START_CONCURRENT, ZUNFT_LLM_MAX_CONCURRENT and ZUNFT_LLM_MAX_CONCURRENT_NIGHT must be at least 1")
+	}
+	if cfg.LLMRateTokensPerSecond < 0 {
+		return cfg, errors.New("ZUNFT_LLM_RATE_TOKENS_PER_SECOND must be at least 0")
+	}
+	if cfg.LLMRateTokensPerSecond > 0 && cfg.LLMRateBurstSeconds <= 0 {
+		return cfg, errors.New("ZUNFT_LLM_RATE_BURST_SECONDS must be positive when ZUNFT_LLM_RATE_TOKENS_PER_SECOND is set")
 	}
 	if cfg.nightFrom, cfg.nightTo, err = ParseWindow(cfg.Night); err != nil {
 		return cfg, fmt.Errorf("invalid ZUNFT_NIGHT %q: %w", cfg.Night, err)

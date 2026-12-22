@@ -345,6 +345,13 @@ type JiraProject struct {
 	CreatedAt    time.Time
 }
 
+type LlmBucket struct {
+	ID         int32
+	Tokens     float64
+	RefilledAt time.Time
+	Stalls     int64
+}
+
 type LlmCall struct {
 	ID           int64
 	StartedAt    time.Time

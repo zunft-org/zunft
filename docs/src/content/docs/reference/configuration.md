@@ -73,6 +73,8 @@ All model calls from runs and Mem0 go through Zunft's model proxy in the server 
 | `ZUNFT_TIMEZONE` | the system's | IANA time zone for the night window, e.g. `Europe/Berlin`. Set it in containers, which usually run in UTC |
 | `ZUNFT_LLM_TARGET_TTFT` | `10s` | A call whose first token takes longer counts as slow and halves the limit |
 | `ZUNFT_LLM_TARGET_TOKENS_PER_SECOND` | `15` | A call whose output comes slower counts as slow |
+| `ZUNFT_LLM_RATE_TOKENS_PER_SECOND` | `0` | Chart: `llm.rateTokensPerSecond`. A cap on the model tokens chat calls spend, on average (`0`: no cap). Postgres holds the shared bucket; embeddings and people's ungated calls take no slot and don't count ([model proxy](../concepts/model-proxy.md)) |
+| `ZUNFT_LLM_RATE_BURST_SECONDS` | `60` | Chart: `llm.rateBurstSeconds`. The rate cap's burst, as seconds' worth of the rate. Only used when the rate is set |
 
 The capacity page shows these settings and what the proxy measured.
 
@@ -117,7 +119,7 @@ The three `ZUNFT_RUN_OCR*` variables are read by `zunft run` in the run environm
 | `ZUNFT_COMPACTOR_PARALLEL` | `1` | How many Compactor runs check findings against related repositories at once (D90), *Check findings* included |
 | `ZUNFT_COMPACTOR_TOKEN_BUDGET`, `ZUNFT_COMPACTOR_TIMEOUT` | `0`, `45m` | Chart: `runs.tokenBudgets.compactor`, `runs.timeLimits.compactor`. A Compactor run's token budget (`0`: the same as `ZUNFT_RUN_TOKEN_BUDGET`) and time limit |
 | `ZUNFT_SUMMARY_PARALLEL` | `2` | How many Indexer runs summarise repositories at once (D77), *Summarise now* included |
-| `ZUNFT_SUMMARY_REFRESH` | `24h` | A repository whose default branch moved is summarised again at most this often; so is one whose summary has references the Indexer couldn't match, once the catalog has gained a repository or service (D93) |
+| `ZUNFT_SUMMARY_REFRESH` | `24h` | Chart: `runs.summaryRefresh`. A repository whose default branch moved is summarised again at most this often; so is one whose summary has references the Indexer couldn't match, once the catalog has gained a repository or service (D93) |
 | `ZUNFT_SUMMARY_TOKEN_BUDGET`, `ZUNFT_SUMMARY_TIMEOUT` | `0`, `30m` | Chart: `runs.tokenBudgets.indexer`, `runs.timeLimits.indexer`. An Indexer run's token budget (`0`: the same as `ZUNFT_RUN_TOKEN_BUDGET`) and time limit. Reading a large repository needs about as much as a review |
 | `ZUNFT_CHANGE_SET_MAX_MB` | `10` | The largest git bundle an Engineer run may upload |
 | `ZUNFT_GIT_AUTHOR_NAME`, `ZUNFT_GIT_AUTHOR_EMAIL` | `Zunft`, `zunft@localhost` | Author and committer of the commits runs make; in production, the GitHub App's bot |

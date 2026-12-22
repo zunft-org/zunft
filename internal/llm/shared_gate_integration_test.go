@@ -36,7 +36,7 @@ func (s *capSchedule) set(c int, night bool) {
 // replica starts a gate as one server replica would: with its background loop.
 func replica(t *testing.T, pool *pgxpool.Pool, name string, start int, s llm.Schedule) *llm.SharedGate {
 	t.Helper()
-	g := llm.NewSharedGate(pool, name, start, s, nil, slog.Default())
+	g := llm.NewSharedGate(pool, name, start, s, 0, 0, nil, slog.Default())
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { g.Run(ctx); close(done) }()
@@ -174,7 +174,7 @@ func TestSharedGateFreesDeadReplicasSlots(t *testing.T) {
 	pool := testdb.New(t)
 	s := &capSchedule{cap: 1}
 	// Replica a takes the only slot and dies: no loop touches its slot any more.
-	dead := llm.NewSharedGate(pool, "dead", 1, s, nil, slog.Default())
+	dead := llm.NewSharedGate(pool, "dead", 1, s, 0, 0, nil, slog.Default())
 	if _, err := dead.Acquire(t.Context(), llm.PriorityReview); err != nil {
 		t.Fatal(err)
 	}

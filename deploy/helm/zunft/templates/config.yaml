@@ -17,6 +17,8 @@ data:
   ZUNFT_LLM_EMBEDDING_URL: {{ .Values.llm.embeddingURL | quote }}
   ZUNFT_LLM_MAX_CONCURRENT: {{ .Values.llm.maxConcurrent | quote }}
   ZUNFT_LLM_MAX_CONCURRENT_NIGHT: {{ .Values.llm.maxConcurrentNight | quote }}
+  ZUNFT_LLM_RATE_TOKENS_PER_SECOND: {{ .Values.llm.rateTokensPerSecond | quote }}
+  ZUNFT_LLM_RATE_BURST_SECONDS: {{ .Values.llm.rateBurstSeconds | quote }}
   ZUNFT_NIGHT: {{ .Values.llm.night | quote }}
   ZUNFT_MEM0_URL: "http://{{ $name }}-mem0:8000"
   {{- if .Values.presidio.enabled }}
@@ -51,6 +53,7 @@ data:
       "ZUNFT_QA_BEFORE_ACK" (.Values.runs.qaBeforeAck | toString)
       "ZUNFT_REVIEW_OCR" (.Values.runs.reviewOcr | toString)
       "ZUNFT_RUN_CONTEXT_WINDOW" (.Values.runs.contextWindow | int64 | toString)
+      "ZUNFT_SUMMARY_REFRESH" (.Values.runs.summaryRefresh | toString)
       "ZUNFT_RUN_TOKEN_BUDGET" ($budgets.run | int64 | toString)
       "ZUNFT_SUMMARY_TOKEN_BUDGET" ($budgets.indexer | int64 | toString)
       "ZUNFT_AUDIT_TOKEN_BUDGET" ($budgets.auditor | int64 | toString)

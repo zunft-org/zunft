@@ -10,7 +10,8 @@
 		now,
 		current,
 		night,
-		timeZone
+		timeZone,
+		tokens
 	}: {
 		limits: LimitChange[];
 		since: string;
@@ -18,6 +19,7 @@
 		current: { limit: number; hardCap: number } | null;
 		night: string; // "22:00-06:00"
 		timeZone: string;
+		tokens?: { time: string; promptTokens: number; outputTokens: number }[];
 	} = $props();
 
 	type Step = { t: number; limit: number; hardCap: number; reason: string; at: string };
@@ -57,6 +59,36 @@
 			(_, i) => i * (yMax > 8 ? 2 : 1)
 		)
 	);
+
+	// Tokens per second: the proxy's spend per five-minute bucket, on its own right-hand scale.
+	const BUCKET_SECONDS = 300;
+	const ratePoints = $derived(
+		(tokens ?? [])
+			.map((b) => ({ t: new Date(b.time).getTime(), rate: (b.promptTokens + b.outputTokens) / BUCKET_SECONDS }))
+			.filter((p) => p.t >= start)
+	);
+	const rightMax = $derived(Math.max(1, ...ratePoints.map((p) => p.rate)));
+	const yR = (v: number) => m.top + plotH - (v / rightMax) * plotH;
+	const tokensPath = $derived(
+		ratePoints.length
+			? ratePoints.map((p, i) => `${i === 0 ? 'M' : 'L'}${x(p.t)},${yR(p.rate)}`).join('')
+			: ''
+	);
+	const rightTicks = $derived([0, 0.5, 1].map((f) => rightMax * f));
+	const formatRate = (v: number) =>
+		v >= 1000 ? `${(v / 1000).toFixed(1)}k` : Math.round(v).toString();
+	const nearestRate = (t: number): number | null => {
+		let best: number | null = null;
+		let bd = Infinity;
+		for (const p of ratePoints) {
+			const d = Math.abs(p.t - t);
+			if (d < bd) {
+				bd = d;
+				best = p.rate;
+			}
+		}
+		return best;
+	};
 	const xTicks = $derived.by(() => {
 		const out: number[] = [];
 		const d = new Date(start);
@@ -121,6 +153,7 @@
 		for (const st of steps) if (st.t <= hoverT) s = st;
 		return s ? { t: hoverT, step: s } : null;
 	});
+	const hoveredRate = $derived(hovered ? nearestRate(hovered.t) : null);
 	function onMove(e: PointerEvent) {
 		const r = (e.currentTarget as SVGElement).getBoundingClientRect();
 		const px = e.clientX - r.left;
@@ -171,24 +204,41 @@
 				/>
 			</svg>Hard cap
 		</span>
+		{#if ratePoints.length > 1}
+			<span class="flex items-center gap-2">
+				<svg width="18" height="4" aria-hidden="true">
+					<line x1="1" y1="2" x2="17" y2="2" stroke="#f59e0b" stroke-width="2" />
+				</svg>Tokens/s
+			</span>
+		{/if}
 		<span class="flex items-center gap-2">
 			<span class="h-3 w-4 rounded-sm bg-[#eef2f6]" aria-hidden="true"></span>Night
 		</span>
 	</div>
 
 	<div class="relative" bind:clientWidth={width}>
-		{#if steps.length === 0}
+		{#if steps.length === 0 && ratePoints.length === 0}
 			<p class="py-16 text-center text-sm text-muted-foreground">
 				No data yet: the worker with the model proxy hasn't started.
 			</p>
 		{:else}
+			{#if ratePoints.length > 1}
+				<div
+					class="pointer-events-none absolute z-10 rounded-md border bg-card px-2 py-0.5 text-sm font-semibold shadow-sm"
+					style:top="6px"
+					style:left="{width - m.right - 86}px"
+					style:color="#b45309"
+				>
+					Peak {formatRate(rightMax)} tok/s
+				</div>
+			{/if}
 			<!-- Focusable and hoverable on purpose: arrow keys step through the changes, as the pointer does. -->
 			<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 			<svg
 				{width}
 				{height}
 				role="img"
-				aria-label="Model calls allowed at once over the last 24 hours. Use the arrow keys to step through changes."
+				aria-label="Model calls allowed at once over the last 24 hours, with the proxy's tokens per second. Use the arrow keys to step through changes."
 				tabindex="0"
 				class="block outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
 				onpointermove={onMove}
@@ -233,6 +283,26 @@
 					stroke-linejoin="round"
 					stroke-linecap="round"
 				/>
+				{#if tokensPath}
+					<line
+						x1={m.left}
+						x2={m.left + plotW}
+						y1={yR(rightMax)}
+						y2={yR(rightMax)}
+						stroke="#f59e0b"
+						stroke-dasharray="2 3"
+						stroke-width="1"
+						opacity="0.5"
+					/>
+					<path
+						d={tokensPath}
+						fill="none"
+						stroke="#f59e0b"
+						stroke-width="1.5"
+						stroke-linejoin="round"
+						stroke-linecap="round"
+					/>
+				{/if}
 				{#if last}
 					<circle
 						cx={x(now)}
@@ -308,6 +378,15 @@
 						<strong class="text-sm">{hovered.step.hardCap}</strong>
 						<span class="text-muted-foreground">hard cap</span>
 					</span>
+					{#if hoveredRate !== null}
+						<span class="flex items-center gap-2">
+							<svg width="12" height="4" aria-hidden="true">
+								<line x1="1" y1="2" x2="11" y2="2" stroke="#f59e0b" stroke-width="2" />
+							</svg>
+							<strong class="text-sm">~{formatRate(hoveredRate)}</strong>
+							<span class="text-muted-foreground">tokens/s then</span>
+						</span>
+					{/if}
 					<span class="text-muted-foreground">
 						Since {formatTime(hovered.step.at)}: {hovered.step.reason}
 					</span>

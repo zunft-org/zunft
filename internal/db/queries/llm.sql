@@ -102,3 +102,33 @@ SELECT id FROM llm_slots WHERE id = ANY(@ids::bigint[]) AND granted_at IS NOT NU
 -- name: NotifyLLMSlots :exec
 -- Wakes the replicas waiting for slots (delivered when the transaction commits).
 SELECT pg_notify('llm_slots', '');
+
+-- name: GetLLMBucket :one
+-- The token bucket's balance and when it was last refilled; no row when the rate cap has
+-- never been used.
+SELECT * FROM llm_bucket WHERE id = 1;
+
+-- name: InitLLMBucket :exec
+INSERT INTO llm_bucket (id, tokens, refilled_at) VALUES (1, @tokens, now())
+ON CONFLICT (id) DO NOTHING;
+
+-- name: SpendLLMBucket :exec
+UPDATE llm_bucket SET tokens = @tokens WHERE id = 1;
+
+-- name: RefillLLMBucket :exec
+UPDATE llm_bucket SET tokens = @tokens, refilled_at = @refilled_at WHERE id = 1;
+
+-- name: StallLLMBucket :exec
+UPDATE llm_bucket SET stalls = stalls + 1 WHERE id = 1;
+
+-- name: LLMTokensPerSecond :many
+-- Tokens the proxy spent per five-minute bucket since a point in time, for the capacity
+-- page's tokens-per-second line: prompt and output, every endpoint.
+SELECT
+	to_timestamp((floor(extract(epoch FROM started_at) / 300)) * 300)::timestamptz AS bucket,
+	coalesce(sum(prompt_tokens), 0)::bigint AS prompt_tokens,
+	coalesce(sum(output_tokens), 0)::bigint AS output_tokens
+FROM llm_calls
+WHERE started_at >= @since
+GROUP BY bucket
+ORDER BY bucket;

@@ -536,9 +536,15 @@ func thinkingAs(req map[string]any, field string) {
 	}
 }
 
-// judge decides how the call counts for the adaptive limit.
+// judge decides how the call counts for the adaptive limit and the rate cap (D150).
 func (p *Proxy) judge(c *callState) Sample {
 	s := Sample{Start: c.Started}
+	if c.prompt != nil {
+		s.Tokens += *c.prompt
+	}
+	if c.output != nil {
+		s.Tokens += *c.output
+	}
 	switch {
 	case c.callerGone:
 		s.Ignore = true

@@ -44,6 +44,12 @@ llm:
   maxConcurrent: 4
   maxConcurrentNight: 8
   night: "22:00-06:00"
+  # A cap on the model tokens chat calls may spend (D150), to keep Zunft a bounded load on the
+  # model endpoint: rateTokensPerSecond on average, with a burst of rateBurstSeconds seconds'
+  # worth. 0: no cap. Postgres holds the shared bucket; embeddings and people's ungated calls
+  # take no slot and don't count.
+  rateTokensPerSecond: 0
+  rateBurstSeconds: 60
 
 # The GitHub App (D33): Zunft fetches with its read-only tokens, and after an ack pushes and
 # posts reviews with its tokens that can write. Its webhooks reach the server at /webhooks/github
@@ -109,6 +115,9 @@ runs:
   # The model's context window, in tokens, as the runner tells the harness (ZUNFT_RUN_CONTEXT_WINDOW);
   # the harness compacts the session's history towards it. Match the server's real context length.
   contextWindow: 120000
+  # A repository whose default branch moved is summarised again at most this often (D77,
+  # ZUNFT_SUMMARY_REFRESH).
+  summaryRefresh: 24h
   # Each kind of run's time limit, as working time from its start: time its model calls wait for
   # a slot is added, up to three times the limit (D84). Go durations, e.g. 90m or 2h.
   timeLimits:

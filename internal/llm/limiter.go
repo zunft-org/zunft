@@ -49,6 +49,9 @@ type Sample struct {
 	Slow bool
 	// Ignore leaves the limit alone, e.g. when the caller hung up.
 	Ignore bool
+	// Tokens is the call's model tokens, as the endpoint reported them: what the call costs
+	// the rate cap (D150). 0 when the cap is off or the call never ran.
+	Tokens int
 }
 
 // Limiter hands out slots for chat calls.

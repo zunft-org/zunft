@@ -1978,6 +1978,7 @@ export interface components {
 			settings: components['schemas']['Settings'];
 			/** Format: date-time */
 			since: string;
+			tokensPerSecond: components['schemas']['TokenBucket'][];
 		};
 		Case: {
 			check: components['schemas']['FindingCheck'];
@@ -2759,6 +2760,10 @@ export interface components {
 		GateStatus: {
 			/** Format: int64 */
 			adaptiveLimit: number;
+			/** Format: double */
+			bucket: number;
+			/** Format: double */
+			burst: number;
 			/** Format: int64 */
 			hardCap: number;
 			/** Format: int64 */
@@ -2772,6 +2777,8 @@ export interface components {
 			/** Format: int64 */
 			queued: number;
 			stale: boolean;
+			/** Format: int64 */
+			stalls: number;
 			/** Format: date-time */
 			updatedAt: string;
 		};
@@ -3598,6 +3605,10 @@ export interface components {
 			model: string;
 			/** @description e.g. 22:00-06:00 */
 			night: string;
+			/** Format: double */
+			rateBurstSeconds: number;
+			/** Format: double */
+			rateTokensPerSecond: number;
 			/** Format: int64 */
 			startLimit: number;
 			/** Format: double */
@@ -3897,6 +3908,17 @@ export interface components {
 			name: string;
 			/** @description The token's first characters, to recognise it */
 			prefix: string;
+		};
+		TokenBucket: {
+			/** Format: int64 */
+			outputTokens: number;
+			/**
+			 * Format: int64
+			 * @description Input tokens the endpoint reported, cache hits included
+			 */
+			promptTokens: number;
+			/** Format: date-time */
+			time: string;
 		};
 		TokenCreateBody: {
 			/** @description E.g. “OpenCode on my laptop” */
