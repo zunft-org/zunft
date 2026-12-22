@@ -133,9 +133,27 @@ func deriveReview(rr qa.ReviewRequest, ob *outbox.Item, gates []CaseGate) pipeli
 		return pipeline.Standing{Stage: review, State: active, Status: "QA is at work"}
 	case run != nil && run.Status == enum.RunQueued:
 		return pipeline.Standing{Stage: review, State: waiting, Status: "Waits for a model slot"}
-	case rr.Review == nil && run == nil:
-		return pipeline.Standing{Stage: review, State: waiting, Status: "Being planned"}
 	case rr.Review == nil:
+		// The review ended without handing one in. A stop isn't a failure (D151, D152): the pull
+		// request's head moved on and the new one is reviewed next, or a person stopped it.
+		// Once the pull request ended, merged or closed, nothing can be posted (D131) and no head
+		// is reviewed again: the case is done.
+		if pr := rr.PullRequest; pr != nil && pr.State != enum.PullOpen {
+			return pipeline.Standing{Stage: through, State: done, Status: "The pull request ended; no review was posted"}
+		}
+		if run != nil && run.Status == enum.RunCancelled {
+			status := "The review was stopped"
+			if run.Error != "" {
+				status = run.Error
+			}
+			return pipeline.Standing{Stage: review, State: waiting, Status: status}
+		}
+		if rr.Split != nil && rr.Split.Status == enum.SplitCancelled {
+			return pipeline.Standing{Stage: review, State: waiting, Status: "The review in parts was stopped"}
+		}
+		if run == nil {
+			return pipeline.Standing{Stage: review, State: waiting, Status: "Being planned"}
+		}
 		return pipeline.Standing{Stage: review, State: failed, Status: "The review failed"}
 	}
 	if ob == nil {

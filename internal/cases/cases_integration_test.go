@@ -18,6 +18,7 @@ import (
 	"zunft/internal/audit"
 	"zunft/internal/cases"
 	"zunft/internal/core"
+	"zunft/internal/db/dbq"
 	"zunft/internal/engineer"
 	"zunft/internal/enum"
 	"zunft/internal/findings"
@@ -442,6 +443,62 @@ func TestReviewPostWithdrawn(t *testing.T) {
 	}
 	if c, err := e.cases.Get(ctx, rr.CaseID); err != nil || c.Status != enum.CaseDone || c.EndedAt == nil {
 		t.Errorf("the case didn't end: %s, %v", c.Status, err)
+	}
+}
+
+// A review stopped because the pull request's head moved on, or because the pull request ended,
+// isn't a failure: the new head is reviewed next, and an ended pull request's case ends (D152).
+func TestAStoppedReviewIsNotStuck(t *testing.T) {
+	e := setup(t)
+	ctx := t.Context()
+	// A review on GitHub, at its head.
+	rr, err := e.runs.QA.CreateReviewRequest(ctx, e.user, qa.ReviewRequestInput{RepoID: e.repo.ID, Title: "Rework storage", Base: "main", Head: "add-median"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pr, err := dbq.New(e.pool).UpsertPullRequest(ctx, dbq.UpsertPullRequestParams{
+		RepoID: e.repo.ID, Number: 1, Url: "https://example/billing-api/1", Title: "Rework storage",
+		HeadBranch: "add-median", BaseBranch: "main", HeadSha: "add-median", State: enum.PullOpen, Draft: false, Author: "lena",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := dbq.New(e.pool).SetPullRequestReviewRequest(ctx, dbq.SetPullRequestReviewRequestParams{ID: pr.ID, ReviewRequestID: &rr.ID}); err != nil {
+		t.Fatal(err)
+	}
+	// The worker starts the review; a push stops it before it hands one in (D151).
+	if err := e.runs.QA.StartReview(ctx, rr.ID, uuid.Nil, time.Now().Add(-time.Minute), nil); err != nil {
+		t.Fatal(err)
+	}
+	rr, err = e.runs.QA.ReviewRequest(ctx, rr.ID)
+	if err != nil || rr.LatestRun == nil {
+		t.Fatalf("started: %+v, %v", rr, err)
+	}
+	if _, err := dbq.New(e.pool).CancelRun(ctx, dbq.CancelRunParams{ID: rr.LatestRun.ID, Error: "New commits came to the pull request: the review of the last head is stopped, and the new head is reviewed next."}); err != nil {
+		t.Fatal(err)
+	}
+	if v := e.only(t).Reviews[0]; v.State != "pending" || !strings.Contains(v.Status, "stopped") {
+		t.Fatalf("a stopped review is a failure: %s, %s, %q", v.State, v.Status, v.Stage)
+	}
+	// The pull request merged: nothing can be posted, so the case is done and ends.
+	if _, err := dbq.New(e.pool).UpsertPullRequest(ctx, dbq.UpsertPullRequestParams{
+		RepoID: e.repo.ID, Number: 1, Url: "https://example/billing-api/1", Title: "Rework storage",
+		HeadBranch: "add-median", BaseBranch: "main", HeadSha: "add-median", State: enum.PullMerged, Draft: false, Author: "lena",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	c := e.only(t)
+	if v := c.Reviews[0]; v.Stage != "done" || v.State != "done" || !strings.Contains(v.Status, "pull request ended") {
+		t.Fatalf("an ended pull request's review: %s, %s, %q", v.Stage, v.State, v.Status)
+	}
+	if c.State != "done" {
+		t.Fatalf("the case is %s, want it done", c.State)
+	}
+	if err := e.cases.Settle(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if c, err := e.cases.Get(ctx, rr.CaseID); err != nil || c.Status != enum.CaseDone || c.EndedAt == nil {
+		t.Fatalf("the case didn't end: %s, %v", c.Status, err)
 	}
 }
 
