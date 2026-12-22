@@ -204,15 +204,23 @@ func (w *runWorker) supervise(ctx context.Context, stop context.CancelCauseFunc,
 		}
 	}()
 
+	bg := context.WithoutCancel(ctx)
 	out, runErr := res.Wait(ctx, id)
 	select {
 	case <-lost:
+		// The lease went to another worker. A run that already submitted must still be recorded
+		// here: on a handover every watcher leaves the run to the next, and a finished sandbox
+		// would otherwise never be concluded (the run sits in "reporting" until its deadline).
+		// Only a ticket run is left to the new watcher, because its runner still uploads.
+		if r, err := w.runs.Run(bg, id); err == nil && r.SubmittedAt != nil && r.Kind() != runs.KindTicket {
+			res.Stop(id)
+			return w.conclude(ctx, id, out, runErr)
+		}
 		w.log.Info("run: another worker watches it now", "run", id)
 		return nil
 	default:
 	}
 	if stopped(w.stopping) && !timedOut(ctx) {
-		bg := context.WithoutCancel(ctx)
 		if r, err := w.runs.Run(bg, id); err == nil && r.Status == enum.RunRunning {
 			if err := w.runs.ReleaseSupervision(bg, id, w.id); err != nil {
 				return err
@@ -251,8 +259,6 @@ func (w *runWorker) conclude(ctx context.Context, id uuid.UUID, out string, runE
 	switch {
 	case run.Status != enum.RunRunning:
 		// Cancelled, or expired elsewhere: that outcome stands.
-	case timedOut(ctx):
-		_, err = w.runs.Finish(bg, id, enum.RunTimedOut, "The run took longer than its time limit, with the time it waited for the model added.")
 	case run.SubmittedAt != nil && run.Kind() == runs.KindTicket:
 		// The agent submitted; the runner then had to upload the change.
 		missing, merr := w.engineer.MarkChangeSetMissing(bg, id)
@@ -269,7 +275,12 @@ func (w *runWorker) conclude(ctx context.Context, id uuid.UUID, out string, runE
 			_, err = w.runs.Finish(bg, id, enum.RunSucceeded, "")
 		}
 	case run.SubmittedAt != nil:
+		// The agent submitted: its result is in, also when the sandbox outlived the deadline.
+		// Such a run ends succeeded, not timed out — a timed-out run starts again an hour later,
+		// and would redo the review or summary its run already stored.
 		_, err = w.runs.Finish(bg, id, enum.RunSucceeded, "")
+	case timedOut(ctx):
+		_, err = w.runs.Finish(bg, id, enum.RunTimedOut, "The run took longer than its time limit, with the time it waited for the model added.")
 	default:
 		reason := "The agent ended without submitting its result."
 		if runErr != nil {

@@ -221,6 +221,28 @@ func TestCancelAndExpire(t *testing.T) {
 	if r, _ := e.Runs.Run(ctx, r3.ID); r.Status != enum.RunTimedOut {
 		t.Errorf("status = %s, want timed_out", r.Status)
 	}
+
+	// A run that already submitted is ended succeeded when it outlived its deadline, not timed
+	// out: its result is in, and a timed-out run would be started again an hour later.
+	submitted := e.Request(t)
+	e.StartReviews(t)
+	submitted, _ = e.QA.ReviewRequest(ctx, submitted.ID)
+	run4, _, err := e.Runs.Start(ctx, submitted.LatestRun.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.QA.SubmitReview(ctx, run4, qa.ReviewInput{Verdict: "comment", Summary: "Fine."}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Pool.Exec(ctx, "UPDATE runs SET deadline = now() - interval '1 minute' WHERE id = $1", run4.ID); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := e.Runs.ExpireOverdue(ctx); err != nil || n != 1 {
+		t.Fatalf("expired %d (%v), want 1", n, err)
+	}
+	if r, _ := e.Runs.Run(ctx, run4.ID); r.Status != enum.RunSucceeded {
+		t.Errorf("a submitted run expires succeeded, not %s", r.Status)
+	}
 }
 
 // A run's time limit counts from its start, and time its model calls wait for a slot moves the

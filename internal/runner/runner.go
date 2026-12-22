@@ -203,7 +203,13 @@ func (r *runner) run(ctx context.Context) error {
 	r.replayDependencies(ctx, dir, repo, b.Dependencies)
 	depCtx, stopDeps := context.WithCancel(ctx)
 	go r.serveDependencies(depCtx, dir, repo)
-	answer, openCodeErr := r.opencode(ctx, dir, repo, b.Prompt, false)
+	// Once the run has submitted, its harness is stopped: the result is already stored on Zunft's
+	// side, and what the runner still has to do (an Engineer run's upload) happens after the
+	// harness is gone.
+	ocCtx, stopOpenCode := context.WithCancel(ctx)
+	defer stopOpenCode()
+	r.stopWhenSubmitted(ocCtx, stopOpenCode)
+	answer, openCodeErr := r.opencode(ocCtx, dir, repo, b.Prompt, false)
 	defer stopDeps()
 	var st state
 	for i := 1; ; i++ {
@@ -231,7 +237,7 @@ func (r *runner) run(ctx context.Context) error {
 			return fmt.Errorf("the agent didn't submit its result, even after %d reminders", nudges)
 		}
 		r.note(fmt.Sprintf("The agent stopped without submitting; reminder %d of %d.", i, nudges))
-		answer, openCodeErr = r.opencode(ctx, dir, repo, remind, true)
+		answer, openCodeErr = r.opencode(ocCtx, dir, repo, remind, true)
 	}
 	stopDeps()
 	if st.Upload {
@@ -522,6 +528,29 @@ func (r *runner) opencode(ctx context.Context, dir, repo, prompt string, cont bo
 		return answer, fmt.Errorf("opencode: %v: %s", err, xtext.Tail(strings.TrimSpace(stderr.String()), 2000))
 	}
 	return answer, nil
+}
+
+// stopWhenSubmitted cancels the harness's context as soon as Zunft has the run's submission. The
+// result is stored server-side already; a harness that doesn't exit on its own after its last
+// answer would otherwise leave the run idling in "reporting" until its deadline. A state call
+// that fails is ignored: the run's deadline still bounds the harness.
+func (r *runner) stopWhenSubmitted(ctx context.Context, stop context.CancelFunc) {
+	go func() {
+		tick := time.NewTicker(2 * time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+			}
+			st, err := r.state()
+			if err == nil && st.Submitted {
+				stop()
+				return
+			}
+		}
+	}()
 }
 
 // toolEnv is the environment of OpenCode and of the commands the runner runs for the agent.

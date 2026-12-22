@@ -373,14 +373,18 @@ func (q *Queries) DependentsToStart(ctx context.Context) ([]uuid.UUID, error) {
 }
 
 const expireRunsPastDeadline = `-- name: ExpireRunsPastDeadline :many
-UPDATE runs SET status = 'timed_out', finished_at = now(),
-  error = CASE WHEN status = 'queued' THEN 'The run waited a day without starting.' ELSE 'The run passed its deadline.' END
+UPDATE runs SET status = CASE WHEN submitted_at IS NULL THEN 'timed_out' ELSE 'succeeded' END, finished_at = now(),
+  error = CASE
+    WHEN status = 'queued' THEN 'The run waited a day without starting.'
+    WHEN submitted_at IS NULL THEN 'The run passed its deadline.'
+    ELSE '' END
 WHERE (status = 'running' AND deadline < now()) OR (status = 'queued' AND created_at < now() - interval '24 hours')
 RETURNING id
 `
 
 // Runs that outlived their deadline, e.g. because a worker died while running them, and runs that
-// waited a day without starting.
+// waited a day without starting. One that already submitted is done: it ends succeeded, not
+// timed out, and isn't started again like a failed run.
 func (q *Queries) ExpireRunsPastDeadline(ctx context.Context) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, expireRunsPastDeadline)
 	if err != nil {
