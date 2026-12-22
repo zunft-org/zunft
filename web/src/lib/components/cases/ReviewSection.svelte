@@ -67,6 +67,23 @@
 		<span class="max-w-72 truncate font-mono text-xs text-muted-foreground">
 			{r.repo.name} · {short(r.base)} → {short(r.head)}
 		</span>
+		{#if r.pullRequest}
+			<!-- Whose pull request it is, in the line itself, so the description below never has to
+			     trail an attribution after it (it used to, under "What was asked"). -->
+			<a
+				href={r.pullRequest.url}
+				target="_blank"
+				rel="external noopener noreferrer"
+				class="flex items-center gap-1.5 rounded-full border border-border px-2.5 text-xs leading-6 text-muted-foreground transition-colors hover:border-input hover:text-foreground"
+				title="Open pull request #{r.pullRequest.number} by {r.pullRequest.author}"
+			>
+				<b class="font-semibold text-primary">#{r.pullRequest.number}</b>
+				<span class="max-w-40 truncate">{r.pullRequest.author}</span>
+				{#if r.pullRequest.state !== 'open'}
+					<span class="whitespace-nowrap">· {r.pullRequest.state}</span>
+				{/if}
+			</a>
+		{/if}
 		<span
 			class={cn(
 				'flex items-center gap-1.5 text-[13px] leading-5',
@@ -80,22 +97,6 @@
 
 	<div class="flex flex-col gap-5 pt-1 pb-6 pl-7">
 		{#if r.description}<Ask text={r.description} label="What was asked" />{/if}
-
-		{#if r.pullRequest}
-			<!-- A person's pull request on GitHub (step 5b): QA's review is posted there after an ack. -->
-			<p class="text-[13px] leading-5 text-muted-foreground">
-				For pull request
-				<a
-					href={r.pullRequest.url}
-					target="_blank"
-					rel="external noopener noreferrer"
-					class="font-medium text-primary hover:underline"
-				>
-					#{r.pullRequest.number}
-				</a>
-				by {r.pullRequest.author}{r.pullRequest.state === 'open' ? '' : `, ${r.pullRequest.state}`}.
-			</p>
-		{/if}
 
 		{#if current?.uncovered.length}
 			<div class="border-l-2 border-warning pl-4 text-sm leading-6">
@@ -111,50 +112,57 @@
 			</div>
 		{/if}
 
-		<Section title="The review">
-			{#if postWaits}
-				<p class="text-sm leading-6 text-muted-foreground">
-					It waits to be posted: the decision further down shows it, and lets you change it first.
-				</p>
-			{:else if mode === 'planning'}
-				<p class="flex items-center gap-2 text-sm leading-6 text-muted-foreground">
-					<LoaderCircle class="size-4 animate-spin" aria-hidden="true" />
-					Planning the review: the worker counts the change to decide between one QA run and a review
-					in parts.
-				</p>
-			{:else if current}
-				<ReviewView review={current} />
-			{:else if mode === 'split' && r.split?.status === 'running'}
-				<p class="text-sm leading-6 text-muted-foreground">
-					The change is too large for one QA run, so it is reviewed in parts. The review appears
-					here once the final run has merged them.
-				</p>
-			{:else if mode === 'split'}
-				<p class="text-sm leading-6 [overflow-wrap:anywhere] text-destructive">
-					No review{r.split?.error ? `: ${r.split.error}` : '.'}
-				</p>
-			{:else if run && runActive(run.status)}
-				<p class="text-sm leading-6 text-muted-foreground">
-					QA is reviewing the change. This page updates by itself; the run shows each step.
-				</p>
-			{:else if run}
-				<p class="text-sm leading-6 [overflow-wrap:anywhere] text-destructive">
-					The run ended without a review{run.error ? `: ${run.error}` : '.'}
-				</p>
-			{:else}
-				<p class="text-sm leading-6 text-muted-foreground">QA hasn't started on it yet.</p>
-			{/if}
-		</Section>
+		{#if mode === 'split' && r.split?.status === 'running'}
+			<!-- While a split runs, the parts panel below is the review; a section that only says
+			     "the change is too large, so it is reviewed in parts" would repeat the line above.
+			     The review appears here once the final run has merged them. -->
+		{:else}
+			<Section title="The review">
+				{#if postWaits}
+					<p class="text-sm leading-6 text-muted-foreground">
+						It waits to be posted: the decision further down shows it, and lets you change it first.
+					</p>
+				{:else if mode === 'planning'}
+					<p class="flex items-center gap-2 text-sm leading-6 text-muted-foreground">
+						<LoaderCircle class="size-4 animate-spin" aria-hidden="true" />
+						Planning the review: the worker counts the change to decide between one QA run and a review
+						in parts.
+					</p>
+				{:else if current}
+					<ReviewView review={current} />
+				{:else if mode === 'split'}
+					<p class="text-sm leading-6 [overflow-wrap:anywhere] text-destructive">
+						No review{r.split?.error ? `: ${r.split.error}` : '.'}
+					</p>
+				{:else if run && runActive(run.status)}
+					<p class="text-sm leading-6 text-muted-foreground">
+						QA is reviewing the change. This page updates by itself; the run shows each step.
+					</p>
+				{:else if run}
+					<p class="text-sm leading-6 [overflow-wrap:anywhere] text-destructive">
+						The run ended without a review{run.error ? `: ${run.error}` : '.'}
+					</p>
+				{:else}
+					<p class="text-sm leading-6 text-muted-foreground">QA hasn't started on it yet.</p>
+				{/if}
+			</Section>
+		{/if}
 
 		{#if mode === 'split' && r.split}
 			<ReviewSplit item={r.split} requestId={r.id} onAgain={again} {busy} />
 		{/if}
 
 		{#if r.runs?.length}
-			<Section title="Runs">
-				{#snippet note()}{r.runs?.length}{/snippet}
-				<RunsList runs={r.runs} />
-			</Section>
+			<!-- The runs that led here are history, one fold, as a decided stage's runs are; a list
+			     in the open repeated the parts' statuses and durations. -->
+			<details class="text-sm">
+				<summary class="cursor-pointer font-medium text-primary hover:underline">
+					The runs that produced this · {r.runs.length}
+				</summary>
+				<div class="mt-1 border-l-2 border-border/60 pl-3">
+					<RunsList runs={r.runs} />
+				</div>
+			</details>
 		{/if}
 
 		{#if mode === 'run'}
