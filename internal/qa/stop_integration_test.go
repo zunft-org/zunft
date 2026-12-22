@@ -25,6 +25,46 @@ func linkPull(t *testing.T, e *env, rrID uuid.UUID) uuid.UUID {
 	return pr.ID
 }
 
+// setPullHead moves the pull request's head, as a push would (D152).
+func setPullHead(t *testing.T, e *env, sha string) {
+	t.Helper()
+	if _, err := dbq.New(e.Pool).UpsertPullRequest(t.Context(), dbq.UpsertPullRequestParams{
+		RepoID: e.Repo.ID, Number: 1, Url: "https://example/demo/1", Title: "Rework storage",
+		HeadBranch: "main", BaseBranch: "main", HeadSha: sha, State: enum.PullOpen, Draft: false, Author: "lena",
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A push that keeps the commit leaves the review alone: only a head that moved on stops it (D152).
+func TestStopForNewHeadLeavesAReviewOfTheHeadAlone(t *testing.T) {
+	e := setup(t, 1000)
+	ctx := t.Context()
+	rr := e.Request(t) // reviews "add-median"; the pull request is at "main" (linkPull)
+	prID := linkPull(t, e, rr.ID)
+	// Both at the review's head: nothing to stop.
+	setPullHead(t, e, rr.Head)
+	if err := e.QA.StopForNewHead(ctx, prID); err != nil {
+		t.Fatal(err)
+	}
+	got, err := e.QA.ReviewRequest(ctx, rr.ID)
+	if err != nil || got.LatestRun == nil {
+		t.Fatalf("the review request: %+v, %v", got, err)
+	}
+	if got.LatestRun.Status != enum.RunQueued {
+		t.Fatalf("a review of the pull request's head was stopped: %s", got.LatestRun.Status)
+	}
+	// The head moved on: the review stops.
+	setPullHead(t, e, "new-commits")
+	if err := e.QA.StopForNewHead(ctx, prID); err != nil {
+		t.Fatal(err)
+	}
+	got, err = e.QA.ReviewRequest(ctx, rr.ID)
+	if err != nil || got.LatestRun == nil || got.LatestRun.Status != enum.RunCancelled {
+		t.Fatalf("the review of the old head: %+v, %v", got.LatestRun, err)
+	}
+}
+
 // A pull request whose commits moved on stops the running review, so the new head is reviewed
 // instead of a review of commits nobody will merge (D151).
 func TestStopForNewHeadStopsTheReview(t *testing.T) {
@@ -48,6 +88,7 @@ func TestStopForNewHeadStopsASplit(t *testing.T) {
 	e := setup(t, 1000)
 	svc, rr := startCase(t, e)
 	prID := linkPull(t, e, rr.ID)
+	setPullHead(t, e, "new-commits") // the pull request's head moved on
 	if err := e.QA.StopForNewHead(t.Context(), prID); err != nil {
 		t.Fatal(err)
 	}

@@ -196,6 +196,11 @@ func (s *Service) ReviewPull(ctx context.Context, pullID uuid.UUID, in ReviewReq
 			if _, err := q.ReopenCase(ctx, rr.CaseID); err != nil {
 				return err
 			}
+			// A new review of the pull request starts here: an older review's post, still waiting
+			// for an ack, is obsolete at once, not when the new review is done (D152).
+			if err := s.supersedeWaitingPosts(ctx, q, rr.ID); err != nil {
+				return err
+			}
 		}
 		out = rr.ID
 		if err := core.WriteAudit(ctx, q, core.GitHubActor(), action, rr.ID.String(), map[string]any{"pullRequest": pr.Number, "head": in.Head}); err != nil {
@@ -220,10 +225,12 @@ var endedActor = core.Actor{Kind: "system", ID: "pull-request-ended", Name: "The
 // head is reviewed instead of finishing a review of commits nobody will merge: its result would
 // be dropped at the proposal anyway (D146). A review in parts ends as a whole, like a person
 // cancelling it; a review queued but not started ends with nothing spent. The sweep starts the
-// new review at the head. Nothing is stopped when no review runs or the pull request has no
-// review request.
+// new review at the head. Only when the head under review is no longer the pull request's: a
+// push that keeps the commit (a force-push of the same SHA, a duplicate event) leaves the review
+// alone (D152). Nothing is stopped when no review runs or the pull request has no review
+// request.
 func (s *Service) StopForNewHead(ctx context.Context, pullID uuid.UUID) error {
-	return s.stopReview(ctx, pullID, newHeadActor, "New commits came to the pull request: the review of the last head is stopped, and the new head is reviewed next.")
+	return s.stopReview(ctx, pullID, newHeadActor, "New commits came to the pull request: the review of the last head is stopped, and the new head is reviewed next.", true)
 }
 
 // StopBecauseEnded stops the running review of a pull request that ended, merged or closed: its
@@ -231,12 +238,14 @@ func (s *Service) StopForNewHead(ctx context.Context, pullID uuid.UUID) error {
 // and be dropped at the proposal. ended is "merged" or "closed without merging", what the pull
 // request became.
 func (s *Service) StopBecauseEnded(ctx context.Context, pullID uuid.UUID, ended string) error {
-	return s.stopReview(ctx, pullID, endedActor, "The pull request "+ended+": its review is stopped.")
+	return s.stopReview(ctx, pullID, endedActor, "The pull request "+ended+": its review is stopped.", false)
 }
 
 // stopReview stops the queued or running review of a pull request as by, with why as the runs'
 // reason. It locks the pull request's row and does nothing when no review of it runs.
-func (s *Service) stopReview(ctx context.Context, pullID uuid.UUID, by core.Actor, why string) error {
+// onlyIfHeadMoved stops only when the pull request's head is no longer the head under review:
+// the ended caller always stops, the new-head caller lets a review of the current head be.
+func (s *Service) stopReview(ctx context.Context, pullID uuid.UUID, by core.Actor, why string, onlyIfHeadMoved bool) error {
 	return dbq.InTx(ctx, s.pool, func(tx pgx.Tx, q *dbq.Queries) error {
 		pr, err := q.LockPullRequest(ctx, pullID)
 		if err != nil {
@@ -245,6 +254,15 @@ func (s *Service) stopReview(ctx context.Context, pullID uuid.UUID, by core.Acto
 		rrID := pr.ReviewRequestID
 		if rrID == nil {
 			return nil
+		}
+		if onlyIfHeadMoved {
+			rr, err := q.GetReviewRequest(ctx, *rrID)
+			if err != nil {
+				return err
+			}
+			if pr.HeadSha == "" || pr.HeadSha == rr.Head {
+				return nil // the review is of the pull request's head; nothing to stop
+			}
 		}
 		stopped := 0
 		stop := func(id uuid.UUID) error {
@@ -297,6 +315,16 @@ func (s *Service) stopReview(ctx context.Context, pullID uuid.UUID, by core.Acto
 	})
 }
 
+// supersedeWaitingPosts retires the pending posts of a review request the moment a new review of
+// it starts, so an older review's post isn't waiting in Work while the newer review is made
+// (D152): it is obsolete once its pull request is reviewed again. Keep is a non-existent item, so
+// every waiting post goes; the newest post isn't written until the new review is done, and
+// proposing it keeps it.
+func (s *Service) supersedeWaitingPosts(ctx context.Context, q *dbq.Queries, rrID uuid.UUID) error {
+	_, err := q.SupersedeReviewOutboxItems(ctx, dbq.SupersedeReviewOutboxItemsParams{ReviewRequestID: &rrID, Keep: uuid.Nil})
+	return err
+}
+
 // ReviewAgain reviews a review request again. Like the first time, the worker plans it.
 func (s *Service) ReviewAgain(ctx context.Context, by core.User, id uuid.UUID) (ReviewRequest, error) {
 	if !s.runs.RoleOn(runs.RoleQA) {
@@ -322,6 +350,11 @@ func (s *Service) ReviewAgain(ctx context.Context, by core.User, id uuid.UUID) (
 			return err
 		}
 		if _, err := q.ReopenCase(ctx, rr.CaseID); err != nil {
+			return err
+		}
+		// A new review of the change starts here: an older review's post, still waiting for an
+		// ack, is obsolete at once, not when the new review is done (D152).
+		if err := s.supersedeWaitingPosts(ctx, q, rr.ID); err != nil {
 			return err
 		}
 		now, err := q.DBNow(ctx)

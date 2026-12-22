@@ -284,6 +284,28 @@ func TestAReviewOfNewCommitsThatFailsSaysSo(t *testing.T) {
 	has(t, e.onGitHub(t), []string{"Zunft's QA is reviewing the new commits"}, "couldn't review")
 }
 
+// A review of new commits starts when its pull request is pushed to: the earlier review's post,
+// still waiting for an ack, is superseded at once, so the decision leaves Work although the new
+// review is still being made (D152).
+func TestAPushSupersedesTheWaitingReviewAtOnce(t *testing.T) {
+	e := setup(t)
+	ctx := t.Context()
+	rrID, _ := e.theirPull(t)
+	first := e.qaHandsIn(t, rrID, e.qaStarts(t, rrID), "Formats euros but drops the cents.")
+	if first == nil || first.Status != enum.OutboxPending || first.WithoutAck {
+		t.Fatalf("the first review waits for an ack: %+v", first)
+	}
+	e.theyPush(t, "cents.go")
+	if it, _ := e.outbox.Get(ctx, first.ID); it.Status != enum.OutboxSuperseded {
+		t.Fatalf("the waiting review isn't superseded although the new one is queued: %+v", it)
+	}
+	// The review of the new commits completes and waits in its place.
+	next := e.qaHandsIn(t, rrID, e.qaStarts(t, rrID), "The cents are shown now.")
+	if next == nil || next.Status != enum.OutboxPending || next.WithoutAck {
+		t.Fatalf("the review of the new commits: %+v", next)
+	}
+}
+
 // Without an engineer's ack of a first review, nothing is posted on its own: the review of new
 // commits waits like the first, which it replaces.
 func TestWithoutAFirstAckAReviewOfNewCommitsWaits(t *testing.T) {

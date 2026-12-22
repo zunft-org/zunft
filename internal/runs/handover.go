@@ -95,7 +95,7 @@ func (s *Service) HandoverDigest(ctx context.Context, run Run) (string, error) {
 	}
 	if len(notes) > 0 {
 		b.WriteString("\nIts notes:")
-		for _, n := range notes[len(notes)-6:] {
+		for _, n := range notes[max(0, len(notes)-6):] {
 			b.WriteString("\n- " + trim(n, 300))
 		}
 	}
