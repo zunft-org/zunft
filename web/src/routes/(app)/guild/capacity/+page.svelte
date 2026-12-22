@@ -92,7 +92,9 @@
 				The limit grows while calls are fast and every slot is busy, and halves when a call is slow or
 				fails.
 				{#if settings.rateTokensPerSecond > 0}
-					<br />Rate cap: bucket at {formatTokens(gate.bucket)} of {formatTokens(gate.burst)} —
+					<br />Rate cap: bucket at {gate.bucket < 0
+						? formatTokens(-gate.bucket) + ' in debt'
+						: formatTokens(gate.bucket)} of {formatTokens(gate.burst)} —
 					{gate.stalls} grants held back so far.
 				{/if}
 			</p>

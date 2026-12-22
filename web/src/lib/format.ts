@@ -34,9 +34,11 @@ export function formatMs(ms: number): string {
 
 /** A token count: "840", "8.4k", "1.2M". */
 export function formatTokens(n: number): string {
-	if (n < 1000) return String(n);
-	if (n < 1_000_000) return `${(n / 1000).toFixed(n < 10_000 ? 1 : 0)}k`;
-	return `${(n / 1_000_000).toFixed(1)}M`;
+	const a = Math.abs(n);
+	const sign = n < 0 ? '-' : '';
+	if (a < 1000) return `${sign}${Math.round(a)}`;
+	if (a < 1_000_000) return `${sign}${(a / 1000).toFixed(a < 10_000 ? 1 : 0)}k`;
+	return `${sign}${(a / 1_000_000).toFixed(1)}M`;
 }
 
 const timeOnly = new Intl.DateTimeFormat('en-GB', { timeStyle: 'short' });
