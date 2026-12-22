@@ -64,7 +64,10 @@
 	const BUCKET_SECONDS = 300;
 	const ratePoints = $derived(
 		(tokens ?? [])
-			.map((b) => ({ t: new Date(b.time).getTime(), rate: (b.promptTokens + b.outputTokens) / BUCKET_SECONDS }))
+			.map((b) => ({
+				t: new Date(b.time).getTime(),
+				rate: (b.promptTokens + b.outputTokens) / BUCKET_SECONDS
+			}))
 			.filter((p) => p.t >= start)
 	);
 	const rightMax = $derived(Math.max(1, ...ratePoints.map((p) => p.rate)));
@@ -74,7 +77,6 @@
 			? ratePoints.map((p, i) => `${i === 0 ? 'M' : 'L'}${x(p.t)},${yR(p.rate)}`).join('')
 			: ''
 	);
-	const rightTicks = $derived([0, 0.5, 1].map((f) => rightMax * f));
 	const formatRate = (v: number) =>
 		v >= 1000 ? `${(v / 1000).toFixed(1)}k` : Math.round(v).toString();
 	const nearestRate = (t: number): number | null => {
