@@ -10,6 +10,7 @@
 	import Prose from '#lib/components/Prose.svelte';
 	import Section from '#lib/components/Section.svelte';
 	import { api, unwrap } from '#lib/api/client.js';
+	import { gateDecided } from '#lib/decided.js';
 	import { caseQuery } from '#lib/queries.js';
 	import { followUp } from '#lib/cases.js';
 	import { openNewCase } from '#lib/new-case.svelte.js';
@@ -33,6 +34,9 @@
 		try {
 			await fn();
 			invalidate(qc, [['case', caseId], ['cases'], ['work-items'], ['runs'], ['findings']]);
+			// The check that held is decided, however this goes on: the queues lose its gate now,
+			// and the refetches show where the case stands.
+			if (chk) gateDecided(qc, chk.id);
 			toast.success(done);
 		} catch (err) {
 			toast.error(err instanceof Error ? err.message : String(err));

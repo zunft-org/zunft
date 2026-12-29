@@ -7,6 +7,7 @@
 	import MemoryDialogs, { type DialogKind } from '#lib/components/MemoryDialogs.svelte';
 	import type { MemoryEntry } from '#lib/api/client.js';
 	import { act, memoryApi, scopeLabel, sourceLinks } from '#lib/memory.js';
+	import { memoryDecided } from '#lib/decided.js';
 
 	// A proposed shared memory: a second engineer confirms, edits or rejects it before agents use
 	// it.
@@ -14,6 +15,13 @@
 
 	const qc = useQueryClient();
 	let dialog = $state<DialogKind | null>(null);
+
+	// The memory is decided: its row leaves the list now, before the refetch that follows.
+	function decide(run: () => Promise<unknown>, done: string) {
+		void act(qc, run, done).then((ok) => {
+			if (ok) memoryDecided(qc, entry.id);
+		});
+	}
 </script>
 
 <div class="flex flex-1 flex-col gap-5 px-(--pad,0px) pt-6">
@@ -63,7 +71,7 @@
 		<Button variant="outline" onclick={() => (dialog = 'edit')}>Edit</Button>
 		<Button
 			disabled={entry.mine}
-			onclick={() => act(qc, () => memoryApi.confirm(entry.id), 'Memory confirmed.')}
+			onclick={() => decide(() => memoryApi.confirm(entry.id), 'Memory confirmed.')}
 		>
 			Keep in memory
 		</Button>

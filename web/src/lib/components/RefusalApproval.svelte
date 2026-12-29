@@ -6,6 +6,7 @@
 	import Ago from '#lib/components/Ago.svelte';
 	import type { Refusal } from '#lib/api/client.js';
 	import { act, refusalsApi, scopeLabel } from '#lib/memory.js';
+	import { refusalDecided } from '#lib/decided.js';
 
 	// An agent run's refusal of a confirmed memory. Until an engineer decides, the disputed
 	// memory keeps serving agents. An ack replaces it with the correction, or retires it; a
@@ -15,6 +16,13 @@
 	const qc = useQueryClient();
 	let rejectNote = $state('');
 	const memory = $derived(refusal.memory);
+
+	// The refusal is decided: its row leaves the list now, before the refetch that follows.
+	function decide(run: () => Promise<unknown>, done: string) {
+		void act(qc, run, done).then((ok) => {
+			if (ok) refusalDecided(qc, refusal.id);
+		});
+	}
 </script>
 
 <div class="flex flex-1 flex-col gap-5 px-(--pad,0px) pt-6">
@@ -63,8 +71,7 @@
 			onsubmit={(e) => {
 				e.preventDefault();
 				if (rejectNote.trim())
-					void act(
-						qc,
+					decide(
 						() => refusalsApi.reject(refusal.id, rejectNote.trim()),
 						'Refusal rejected: the memory stays.'
 					);
@@ -80,8 +87,7 @@
 		<Button
 			variant="outline"
 			onclick={() =>
-				void act(
-					qc,
+				decide(
 					() => refusalsApi.ack(refusal.id),
 					refusal.correction ? 'Memory corrected.' : 'Memory removed.'
 				)}

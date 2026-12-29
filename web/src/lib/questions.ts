@@ -1,6 +1,7 @@
 import type { QueryClient } from '@tanstack/svelte-query';
 import { toast } from 'svelte-sonner';
 import { api, unwrap } from '#lib/api/client.js';
+import { gateDecided } from '#lib/decided.js';
 
 // The Engineer's questions (D100): answering one starts a run that continues the task from the
 // commits of the run that asked, with the question and the answer in its briefing.
@@ -19,6 +20,8 @@ export async function answerQuestion(
 			})
 		);
 		toast.success('Answered. The Engineer continues the task in a new run.');
+		// The question's gate (the change set it asks about) leaves the queues now.
+		gateDecided(qc, changeSetId);
 		for (const key of [
 			'engineer-questions',
 			'approvals-summary',

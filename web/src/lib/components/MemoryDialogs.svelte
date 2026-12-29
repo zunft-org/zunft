@@ -11,6 +11,7 @@
 	import ScopePicker from '#lib/components/ScopePicker.svelte';
 	import type { MemoryEntry } from '#lib/api/client.js';
 	import { act, memoryApi, type SharedScope } from '#lib/memory.js';
+	import { memoryDecided } from '#lib/decided.js';
 
 	// One dialog for the three memory changes that need input: edit, reject and share.
 	let { entry, kind = $bindable() }: { entry: MemoryEntry | null; kind: DialogKind | null } =
@@ -47,6 +48,7 @@
 		if (!entry || !kind) return;
 		busy = true;
 		const id = entry.id;
+		const was = kind;
 		const ok =
 			kind === 'edit'
 				? await act(
@@ -68,7 +70,11 @@
 							'Memory proposed. It requires confirmation by another team member.'
 						);
 		busy = false;
-		if (ok) kind = null;
+		if (ok) {
+			// A rejection removes the memory from every list; the refetch that follows confirms it.
+			if (was === 'reject') memoryDecided(qc, id);
+			kind = null;
+		}
 	}
 </script>
 

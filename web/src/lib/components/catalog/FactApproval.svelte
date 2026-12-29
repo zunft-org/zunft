@@ -3,6 +3,7 @@
 	import { toast } from 'svelte-sonner';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { api, unwrap, type ServiceFact } from '#lib/api/client.js';
+	import { factDecided } from '#lib/decided.js';
 	import DecisionBar from '#lib/components/DecisionBar.svelte';
 	import Ago from '#lib/components/Ago.svelte';
 	import { factSentence } from '#lib/catalog.js';
@@ -32,6 +33,8 @@
 				})
 			);
 			toast.success(confirm ? 'Confirmed.' : 'Rejected; discovery won’t propose it again.');
+			// The guess is decided: its row leaves the list now, before the refetches confirm it.
+			factDecided(qc, fact.id);
 			void qc.invalidateQueries({ queryKey: ['service-facts'] });
 			void qc.invalidateQueries({ queryKey: ['services'] });
 			void qc.invalidateQueries({ queryKey: ['approvals-summary'] });

@@ -1,6 +1,7 @@
 import type { QueryClient } from '@tanstack/svelte-query';
 import { toast } from 'svelte-sonner';
 import { api, unwrap, type OutboxItem } from '#lib/api/client.js';
+import { findingDecided, gateDecided, outboxDecided } from '#lib/decided.js';
 import { invalidate } from '#lib/invalidate.js';
 
 function refresh(qc: QueryClient) {
@@ -28,6 +29,10 @@ export async function ackOutbox(qc: QueryClient, item: OutboxItem): Promise<bool
 					? 'Acked. Zunft posts the review on the pull request now.'
 					: 'Acked. Zunft pushes the branch now.'
 		);
+		// The decision's gate and the item leave the queues now; the refetch below confirms it.
+		gateDecided(qc, item.id);
+		outboxDecided(qc, item.id);
+		if (item.findingId) findingDecided(qc, item.findingId);
 		refresh(qc);
 		return true;
 	} catch (err) {
@@ -60,6 +65,8 @@ export async function rejectOutbox(
 					? 'Sent back. Nothing was pushed, and the Engineer goes on with your reason.'
 					: 'Rejected. Nothing was pushed.'
 		);
+		gateDecided(qc, item.id);
+		outboxDecided(qc, item.id);
 		refresh(qc);
 		return true;
 	} catch (err) {

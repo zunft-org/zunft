@@ -14,6 +14,7 @@
 	import Prose from '#lib/components/Prose.svelte';
 	import Section from '#lib/components/Section.svelte';
 	import { api, unwrap, type Design } from '#lib/api/client.js';
+	import { gateDecided } from '#lib/decided.js';
 	import { cn } from '#lib/utils.js';
 
 	// The Architect's design (D103): its options, each with the code it rests on and whether Zunft
@@ -35,7 +36,9 @@
 	let feedback = $state('');
 	let busy = $state(false);
 
-	async function act(fn: () => Promise<unknown>, done: string) {
+	// `decided` is the design's own id: an approved design drops its gate from the queues at
+	// once, and the refetches below only confirm it.
+	async function act(fn: () => Promise<unknown>, done: string, decided?: string) {
 		busy = true;
 		try {
 			await fn();
@@ -43,6 +46,7 @@
 			void qc.invalidateQueries({ queryKey: ['case'] });
 			void qc.invalidateQueries({ queryKey: ['cases'] });
 			void qc.invalidateQueries({ queryKey: ['approvals-summary'] });
+			if (decided) gateDecided(qc, decided);
 			toast.success(done);
 			revising = false;
 			feedback = '';
@@ -61,7 +65,8 @@
 						body: { option }
 					})
 				),
-			`Design approved. ${v.tickets.length === 1 ? 'The task starts' : `${v.tickets.length} tasks start`} now.`
+			`Design approved. ${v.tickets.length === 1 ? 'The task starts' : `${v.tickets.length} tasks start`} now.`,
+			d.id
 		);
 	const revise = (e?: SubmitEvent) => {
 		e?.preventDefault();

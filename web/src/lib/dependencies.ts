@@ -1,6 +1,7 @@
 import type { QueryClient } from '@tanstack/svelte-query';
 import { toast } from 'svelte-sonner';
 import { api, unwrap, type DependencyRequest } from '#lib/api/client.js';
+import { depsDecided, gateDecided } from '#lib/decided.js';
 
 // Dependency requests (D99): an agent asked Zunft to run a command that installs dependencies.
 // It waits here when the command is new for the repository or the files differ from the base.
@@ -33,6 +34,9 @@ export async function decideDependencies(
 			await unwrap(api.POST('/api/dependency-requests/{id}/reject', path));
 			toast.success('Rejected. The agent goes on without it.');
 		}
+		// The request's gate and the request itself leave the queues now; the refetch confirms it.
+		gateDecided(qc, d.id);
+		depsDecided(qc, d.id);
 		refresh(qc);
 		return true;
 	} catch (err) {
