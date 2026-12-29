@@ -62,7 +62,7 @@ Engineers connect OpenCode with a personal token ([Connect your laptop](../guide
 | Tool | What it does |
 |---|---|
 | `search_memory` | Searches your personal entries and the team's confirmed ones, by meaning: "how do I run billing's tests" finds the ledger stub entry. A query that matches nothing returns no results, with the note to try different terms (D132) |
-| `propose_memory` | Remembers a fact: personal by default, or proposed as `repo`, `team` or `global` |
+| `propose_memory` | Remembers a fact: personal by default, or proposed as `repo`, `team` or `global`. A run names the evidence it rests on (files, commits, links) in `sources`; an observation with at least `ZUNFT_MEMORY_CORROBORATION` distinct sources is confirmed on its own |
 | `get_memory` | One entry with where it came from and who reviewed it |
 
 Zunft tells the tool when to use them: search before starting a task, propose a fact when it learns something worth keeping, never store secrets or personal data. The other tools are in [MCP tools](../reference/mcp-tools.md).

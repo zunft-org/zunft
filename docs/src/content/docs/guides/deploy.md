@@ -53,6 +53,13 @@ llm:
   # When the chat gateway serves no embedding model, send embeddings to a second one:
   # embeddingURL: https://embeddings.example.com/v1
   # embeddingAPIKey: <its key>          # only when it differs from the litellm one
+  # embeddingDims: 1024                 # the model's vector size; on start the memory column
+  #                                     # follows it (see Choose a model)
+memory:
+  # How many distinct sources an agent's or tool's observation must cite to be confirmed on
+  # its own (ZUNFT_MEMORY_CORROBORATION); observations with fewer sources wait for an engineer.
+  # 1: any sourced observation is confirmed automatically.
+  corroboration: 2
 existingSecret: zunft      # see below
 ingress:
   enabled: true

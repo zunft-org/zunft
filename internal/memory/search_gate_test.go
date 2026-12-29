@@ -107,3 +107,42 @@ func proposeOne(t *testing.T, m *memory.Service, u core.User, scope memory.Scope
 	}
 	return got[0]
 }
+
+// The corroboration gate (ZUNFT_MEMORY_CORROBORATION): with 1, an agent's or tool's observation
+// that names a single distinct source is confirmed on its own; one without evidence still waits
+// for an engineer. This is the deployment's setting for agent-gained knowledge.
+func TestCorroborationOneConfirmsSourcedObservations(t *testing.T) {
+	pool := testdb.New(t)
+	model := memorytest.New()
+	m := memory.New(pool, time.Hour, time.Hour, 1, memory.DefaultMinScore, slog.Default()).WithModel(model.Embed, model.Extract)
+	agent := core.Actor{Kind: "agent", ID: "run-1", Name: "architect run"}
+
+	// One distinct source clears the gate.
+	got, err := m.Propose(t.Context(), agent, nil, memory.ProposeInput{
+		Text:  "the acl extension is pinned because its chart's default tag is latest",
+		Scope: memory.Repo, ScopeRef: "pske-base", Source: "architect run",
+		SourceLinks: []string{"deploy/gardener/extensions/acl.yaml"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Status != "confirmed" || !got[0].Auto {
+		t.Fatalf("a sourced observation at corroboration 1 is confirmed on its own: %+v", got)
+	}
+	feed, err := m.ListDecisions(t.Context(), "", 10)
+	if err != nil || len(feed) != 1 || feed[0].Kind != "confirmed" {
+		t.Fatalf("the auto-confirm is in the automation feed: %+v, %v", feed, err)
+	}
+
+	// The same kind of fact without evidence waits for an engineer.
+	got, err = m.Propose(t.Context(), agent, nil, memory.ProposeInput{
+		Text:  "external-secrets 3.0 drops the v1beta1 CRD API and needs a pre-flight check",
+		Scope: memory.Repo, ScopeRef: "pske-base", Source: "architect run",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Status != "proposed" || got[0].Auto {
+		t.Fatalf("an unsourced observation at corroboration 1 still waits: %+v", got)
+	}
+}

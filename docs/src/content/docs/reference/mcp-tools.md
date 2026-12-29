@@ -28,7 +28,7 @@ Each tool's description tells the model when to use it.
 
 ## For agent runs
 
-Every run gets the memory tools (`search_memory`, `get_memory`, `propose_memory`; confirmed entries only), `get_service`, `search_repos`, `get_repo_summary` and `get_case`. Its briefing comes before it starts, so it has no `get_briefing`. Besides those:
+Every run gets the memory tools (`search_memory`, `get_memory`, `propose_memory`; confirmed entries only), `get_service`, `search_repos`, `get_repo_summary` and `get_case`. Its briefing comes before it starts, so it has no `get_briefing`. A run's `propose_memory` takes a `sources` list — the files, commits or links the fact rests on; an observation with at least `memory.corroboration` distinct sources is confirmed on its own, the rest wait for an engineer. Besides those:
 
 | Tool | Who | What it does |
 |---|---|---|

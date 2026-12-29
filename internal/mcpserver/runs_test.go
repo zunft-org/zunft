@@ -406,3 +406,75 @@ func TestRefuteMemoryOverMCP(t *testing.T) {
 		t.Error("a second dispute of the same memory must fail")
 	}
 }
+
+// An Engineer run proposes a memory over MCP with its evidence: an observation whose sources
+// meet the corroboration gate is confirmed on its own, one without evidence waits for an
+// engineer. The runs' memory service uses corroboration 1, the deployment's setting.
+func TestProposeMemoryOverMCP(t *testing.T) {
+	pool := testdb.New(t)
+	c := core.New(pool, slog.Default())
+	mem := memory.New(pool, time.Hour, time.Hour, 1, memory.DefaultMinScore, slog.Default()).WithModel(memorytest.New().Embed, memorytest.New().Extract)
+	svc := agents.New(pool, agents.Config{Runs: runs.Config{TokenBudget: 1000, AllowLocalRepos: true}, Engineer: engineer.Config{Timeout: time.Hour}}, noQueue{}, slog.Default())
+	lena, _ := c.LoginOIDC(t.Context(), core.OIDCIdentity{Subject: "lena", DisplayName: "Lena"})
+	dir := t.TempDir()
+	if out, err := exec.Command("git", "-C", dir, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	repo, _ := svc.Runs.AddRepo(t.Context(), lena, runs.RepoInput{Name: "demo", Remote: dir})
+	wi, _ := svc.Engineer.CreateWorkItem(t.Context(), lena, engineer.WorkItemInput{RepoID: repo.ID, Title: "x", Start: true})
+	_, token, err := svc.Runs.Start(t.Context(), wi.LatestRun.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	srv := httptest.NewServer(mcpserver.RunHandler(svc, mem, nil, nil, "test", slog.Default()))
+	t.Cleanup(srv.Close)
+
+	s, err := connect(t, srv.URL, token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	// A fact with one source clears the corroboration gate (1) and is confirmed on its own.
+	withSources, isErr := call(t, s, "propose_memory", map[string]any{
+		"text": "make kind-up starts Postgres, Keycloak and the model proxy", "sources": []string{"deploy/kind/cluster.yaml"},
+	})
+	if isErr {
+		t.Fatal("propose_memory with sources failed")
+	}
+	entries, ok := withSources["entries"].([]any)
+	if !ok || len(entries) != 1 {
+		t.Fatalf("one entry from a sourced proposal: %+v", withSources)
+	}
+	if status := entries[0].(map[string]any)["status"]; status != "confirmed" {
+		t.Errorf("a sourced observation is confirmed on its own, got %s", status)
+	}
+	if note, _ := withSources["note"].(string); !strings.Contains(note, "Confirmed") {
+		t.Errorf("the note tells the run it is confirmed, got %q", note)
+	}
+
+	// The auto-confirm is recorded in the automation feed.
+	feed, err := mem.ListDecisions(t.Context(), "", 10)
+	if err != nil || len(feed) != 1 || feed[0].Kind != "confirmed" {
+		t.Fatalf("the auto-confirm is in the automation feed: %+v, %v", feed, err)
+	}
+
+	// Without evidence the same fact waits for an engineer.
+	noSources, isErr := call(t, s, "propose_memory", map[string]any{
+		"text": "billing-api's integration tests need the ledger stub running",
+	})
+	if isErr {
+		t.Fatal("propose_memory without sources failed")
+	}
+	entries, ok = noSources["entries"].([]any)
+	if !ok || len(entries) != 1 {
+		t.Fatalf("one entry from an unsourced proposal: %+v", noSources)
+	}
+	if status := entries[0].(map[string]any)["status"]; status != "proposed" {
+		t.Errorf("an observation without evidence waits, got %s", status)
+	}
+	if note, _ := noSources["note"].(string); !strings.Contains(note, "Proposed") {
+		t.Errorf("the note says the proposal waits, got %q", note)
+	}
+}

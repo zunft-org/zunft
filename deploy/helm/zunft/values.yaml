@@ -189,6 +189,14 @@ runs:
       - 100.64.0.0/10
       - 169.254.0.0/16
 
+# How agent and tool observations enter shared memory (ZUNFT_MEMORY_CORROBORATION): an
+# observation citing at least this many distinct sources (the files, commits or links a run
+# names in propose_memory's sources) is confirmed by the machine on its own, recorded in
+# Memory › Automation, where it can be undone; anything else waits for an engineer. 1: any
+# sourced observation is confirmed automatically.
+memory:
+  corroboration: 2
+
 # Sensitive settings. Either name an existing Secret with these keys, or set them here and the
 # chart creates the Secret. Tokens left empty are generated once and kept on upgrades.
 #   ZUNFT_DATABASE_URL        postgres://user:password@host:5432/zunft (Postgres with pgvector);

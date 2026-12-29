@@ -16,6 +16,7 @@ data:
   ZUNFT_LLM_EMBEDDING_MODEL: {{ required "llm.embeddingModel is required" .Values.llm.embeddingModel | quote }}
   ZUNFT_LLM_EMBEDDING_URL: {{ .Values.llm.embeddingURL | quote }}
   ZUNFT_LLM_EMBEDDING_DIMS: {{ .Values.llm.embeddingDims | int | quote }}
+  ZUNFT_MEMORY_CORROBORATION: {{ .Values.memory.corroboration | int | quote }}
   ZUNFT_LLM_MAX_CONCURRENT: {{ .Values.llm.maxConcurrent | quote }}
   ZUNFT_LLM_MAX_CONCURRENT_NIGHT: {{ .Values.llm.maxConcurrentNight | quote }}
   ZUNFT_LLM_RATE_TOKENS_PER_SECOND: {{ .Values.llm.rateTokensPerSecond | quote }}

@@ -49,7 +49,7 @@ Zunft is one binary. It reads its configuration from `ZUNFT_*` environment varia
 |---|---|---|
 | `ZUNFT_MEMORY_EXPIRY` | `4320h` (180 days) | Confirmed shared memory expires after this, unless someone confirms it again |
 | `ZUNFT_MEMORY_RENEWAL` | `2160h` (90 days) | How recently used an entry that fell due must be to count as still in use: used again within this window, it is renewed by the machine instead of retired |
-| `ZUNFT_MEMORY_CORROBORATION` | `2` | How many distinct sources an agent's or tool's observation must cite to be confirmed automatically; anything else waits for an engineer |
+| `ZUNFT_MEMORY_CORROBORATION` | `2` | Chart: `memory.corroboration`. How many distinct sources an agent's or tool's observation must cite to be confirmed automatically; anything else waits for an engineer |
 | `ZUNFT_MEMORY_MIN_SCORE` | `0.4` | The engine score a search hit needs to be relevant: hits below it are dropped, so a query that matches nothing doesn't suggest unrelated facts (D132). Adjust it if a relevant query stops answering or unrelated facts sneak through |
 
 ## Model

@@ -34,7 +34,7 @@ const shownAsMarkdown = " People read your texts rendered as Markdown: put names
 
 const runInstructions = `Zunft is the team's AI hub, and you are one of its agents, working on one task.
 - search_memory finds what the team has learned and confirmed about our services, repos and ways of working. Use it before you start.
-- propose_memory suggests a fact for the team's shared memory; an engineer confirms it before agents use it. At most 3 of your facts wait for a decision at a time; propose only durable, non-obvious facts that summaries don't already hold. Never put secrets or personal data into memory.
+- propose_memory proposes a fact for the team's shared memory; name in sources the files, commits or links the fact rests on, and an observation with evidence is confirmed on its own (recorded in Automation, undoable there). At most 3 of your facts wait for a decision at a time; propose only durable, non-obvious facts that summaries don't already hold. Never put secrets or personal data into memory.
 - refute_memory disputes a confirmed memory you believe is wrong, and may say what should replace it. The memory keeps serving until an engineer decides; same limit as proposals.
 - Your sandbox has no internet. request_dependencies installs dependencies it lacks.
 - Finish by calling your submit tool exactly once.`
@@ -93,7 +93,7 @@ func (s *runServer) server(version string, kind runs.Kind) *mcp.Server {
 	}, s.get)
 	addTool(srv, &mcp.Tool{
 		Name:        "propose_memory",
-		Description: "Propose one fact for the team's shared memory: scope repo (this repository, the default), team or global. An engineer confirms it before agents use it.",
+		Description: "Propose one fact for the team's shared memory: scope repo (this repository, the default), team or global. Name in sources the files, commits or links the fact rests on; an observation with evidence is confirmed on its own, anything else waits for an engineer.",
 	}, s.propose)
 	addTool(srv, &mcp.Tool{
 		Name:        "refute_memory",
@@ -260,8 +260,9 @@ func (s *runServer) get(ctx context.Context, req *mcp.CallToolRequest, in getIn)
 }
 
 type runProposeIn struct {
-	Text  string `json:"text" jsonschema:"One short fact, written so it makes sense on its own"`
-	Scope string `json:"scope,omitempty" jsonschema:"repo (default: this repository), team or global"`
+	Text    string   `json:"text" jsonschema:"One short fact, written so it makes sense on its own"`
+	Scope   string   `json:"scope,omitempty" jsonschema:"repo (default: this repository), team or global"`
+	Sources []string `json:"sources,omitempty" jsonschema:"The evidence the fact rests on: files, commits or links you read. At least one is needed for the observation to be confirmed on its own; without evidence it waits for an engineer."`
 }
 
 func (s *runServer) propose(ctx context.Context, req *mcp.CallToolRequest, in runProposeIn) (*mcp.CallToolResult, entriesOut, error) {
@@ -287,13 +288,18 @@ func (s *runServer) propose(ctx context.Context, req *mcp.CallToolRequest, in ru
 			var stored []memory.Entry
 			stored, err = s.memory.Propose(ctx, run.Actor(), nil, memory.ProposeInput{
 				Text: in.Text, Scope: scope, ScopeRef: repo.Name, Source: run.Actor().Name,
+				SourceLinks: in.Sources,
 			})
 			res.Entries = make([]item, len(stored))
 			for i, e := range stored {
 				res.Entries[i] = itemOf(e)
 			}
 			if err == nil {
-				res.Note = "Proposed. An engineer confirms it before agents use it."
+				if len(stored) > 0 && stored[0].Status == "confirmed" {
+					res.Note = "Confirmed on its own: the observation cites its sources, and the decision is in Memory › Automation."
+				} else {
+					res.Note = "Proposed. An engineer confirms it before agents use it."
+				}
 			}
 		}
 	}
