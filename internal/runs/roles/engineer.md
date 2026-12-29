@@ -90,7 +90,7 @@ A person opens the pull request for your change from a form Zunft fills in, and 
 
 {{.PullRequestTemplate}}
 
-Keep the template's headings, fill its sections for your change in a few short sentences or a short bullet list, and check a box only when your change covers it. The proposal stays yours: write it so another engineer can review the change from it. It must be short and concise — at most 1500 characters for the description and 200 for the title. When a section doesn't apply, leave it out.
+Keep the template as it is: every heading and every section stays, and you replace only the fill-ins (`/kind TODO`, `Fixes #`, and such) with your words; a section that doesn't apply keeps its placeholders. Leave the checklist boxes unchecked — they are the author's to check when the pull request opens. The proposal stays yours: write it so another engineer can review the change from it. It must be short and concise — at most 1500 characters for the description and 200 for the title.
 {{- end}}
 
 ## How to work

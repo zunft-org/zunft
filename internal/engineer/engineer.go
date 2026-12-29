@@ -811,7 +811,7 @@ type ResultInput struct {
 	// (the brief shows it). They are what a person reads before they review the change; short and
 	// concise, and left out for a title that is the task's and a body Zunft fills itself.
 	PRTitle string `json:"prTitle,omitempty" jsonschema:"the pull request's title you propose, at most 200 characters, plain text (no backticks). The repository's own style; leave it out to use the task's title"`
-	PRBody  string `json:"prBody,omitempty" jsonschema:"the pull request's description you propose, short and concise: what changed, why, and how you tested it, in a few sentences or a short bullet list, at most 1500 characters. Answer the repository's template when the brief shows one; keep its headings. Leave it out only where the brief has no template"`
+	PRBody  string `json:"prBody,omitempty" jsonschema:"the pull request's description you propose, short and concise: what changed, why, and how you tested it, in a few sentences or a short bullet list, at most 1500 characters. Answer the repository's template when the brief shows one: every heading and section stays, you replace only its fill-ins (like /kind TODO or Fixes #), a section that doesn't apply keeps its placeholders, and its checklist boxes stay unchecked — they are the author's to check. Leave it out only where the brief has no template"`
 }
 
 func (in ResultInput) Check() error {
