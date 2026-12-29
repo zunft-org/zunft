@@ -64,7 +64,8 @@ data:
       "ZUNFT_FETCH_TIMEOUT" ($fetch.timeout | toString)
       "ZUNFT_FETCH_MAX_MB" ($fetch.maxMB | int64 | toString)
       "ZUNFT_FETCH_CACHE_GB" ($fetch.cacheGB | int64 | toString)
-      "ZUNFT_FETCH_PARALLEL" ($fetch.parallel | int64 | toString) }}
+      "ZUNFT_FETCH_PARALLEL" ($fetch.parallel | int64 | toString)
+      "ZUNFT_DEPENDENCY_APPROVE_ANY_FILES" ($fetch.approveAnyFiles | toString) }}
   {{- range $k, $v := $runs }}
   {{- if not (hasKey $.Values.env $k) }}
   {{ $k }}: {{ $v | quote }}

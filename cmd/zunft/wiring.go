@@ -145,6 +145,7 @@ func build(cmd string, cfg config.Config, pool *pgxpool.Pool, log *slog.Logger) 
 		ag.Dependencies.Enable(jobs) // D99
 	}
 	ag.Dependencies.ApproveEverywhere(cfg.DependencyCommandList()) // D120
+	ag.Dependencies.ApproveAnyFiles(cfg.DependencyApproveAnyFiles)
 	box, err := secretbox.New(cfg.SecretKey)
 	if err != nil {
 		return nil, err

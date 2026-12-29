@@ -124,6 +124,13 @@ UPDATE dependency_requests SET status = @status, decided_by = @decided_by, decid
 WHERE id = @id AND status = 'waiting'
 RETURNING *;
 
+-- name: ApproveWaitingDependencyRequest :one
+-- A request that waits needs no person under the current settings: the sweep approves it without
+-- one (D120), as the check would have.
+UPDATE dependency_requests SET status = 'approved', automatic = true, updated_at = now()
+WHERE id = @id AND status = 'waiting'
+RETURNING *;
+
 -- name: ApproveDependencyCommand :exec
 INSERT INTO dependency_commands (repo_id, command, approved_by) VALUES (@repo_id, @command, @approved_by)
 ON CONFLICT DO NOTHING;

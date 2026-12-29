@@ -164,6 +164,109 @@ func TestDependenciesApprovedEverywhere(t *testing.T) {
 	}
 }
 
+// With ApproveAnyFiles an approved command goes through whatever the files hold (D120): a change
+// to them (a dependency bump) needs no person once its command is approved, while a command
+// nobody approved still waits.
+func TestDependenciesApproveAnyFiles(t *testing.T) {
+	e := setup(t, 1_000_000)
+	q := &depQueue{}
+	e.Dependencies.Enable(q)
+	e.Dependencies.ApproveEverywhere([]string{"go mod download"})
+	e.Dependencies.ApproveAnyFiles(true)
+	run := e.EngineerRun(t, "Add a dependency")
+
+	newMod := []dependencies.DependencyFile{{Path: "go.mod", Content: "module demo\n\nrequire example.com/x v1.0.0\n"}}
+	d := e.ask(t, run, "go mod download", newMod, []dependencies.FileChange{{Path: "go.mod", Change: "changed"}}, false)
+	if d.Status != enum.DependencyApproved || !d.Automatic || !q.fetched(d.ID) {
+		t.Fatalf("changed files with a listed command: %+v", d)
+	}
+	// A command nobody approved still waits, whatever its files.
+	npmFiles := []dependencies.DependencyFile{{Path: "package.json", Content: "{}\n"}}
+	if g := e.ask(t, e.EngineerRun(t, "Two"), "npm ci", npmFiles, unchanged(npmFiles), false); g.Status != enum.DependencyWaiting || g.CommandApproved {
+		t.Errorf("a command nobody approved waits: %+v", g)
+	}
+}
+
+// A command a person approved for the repository covers changed files too with ApproveAnyFiles.
+func TestDependenciesPersonApprovedCoversChangedFiles(t *testing.T) {
+	e := setup(t, 1_000_000)
+	q := &depQueue{}
+	e.Dependencies.Enable(q)
+	e.Dependencies.ApproveAnyFiles(true)
+	run := e.EngineerRun(t, "Add a dependency")
+	first := e.ask(t, run, "go mod download", goFiles, unchanged(goFiles), false)
+	if _, err := e.Dependencies.DecideDependencies(t.Context(), e.User, first.ID, true, ""); err != nil {
+		t.Fatal(err)
+	}
+	newMod := []dependencies.DependencyFile{{Path: "go.mod", Content: "module demo\n\nrequire example.com/x v1.0.0\n"}}
+	d := e.ask(t, e.EngineerRun(t, "Two"), "go mod download", newMod, []dependencies.FileChange{{Path: "go.mod", Change: "changed"}}, false)
+	if d.Status != enum.DependencyApproved || !d.Automatic || !q.fetched(d.ID) {
+		t.Fatalf("a person's approval covers changed files: %+v", d)
+	}
+}
+
+// With ApproveAnyFiles one approval settles the repository's other waiting requests for the same
+// command even when their files differ.
+func TestDependenciesAnyFilesOneDecisionApprovesChanged(t *testing.T) {
+	e := setup(t, 1_000_000)
+	q := &depQueue{}
+	e.Dependencies.Enable(q)
+	e.Dependencies.ApproveAnyFiles(true)
+	one, two := e.EngineerRun(t, "One"), e.EngineerRun(t, "Two")
+	// Both wait: nobody approved the command yet.
+	d := e.ask(t, one, "go mod download", goFiles, unchanged(goFiles), false)
+	newMod := []dependencies.DependencyFile{{Path: "go.mod", Content: "module demo\n\nrequire example.com/x v1.0.0\n"}}
+	c := e.ask(t, two, "go mod download", newMod, []dependencies.FileChange{{Path: "go.mod", Change: "changed"}}, false)
+	if d.Status != enum.DependencyWaiting || c.Status != enum.DependencyWaiting {
+		t.Fatalf("a new command waits: %+v, %+v", d, c)
+	}
+	if _, err := e.Dependencies.DecideDependencies(t.Context(), e.User, d.ID, true, ""); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ = e.Dependencies.DependencyRequest(t.Context(), c.ID); c.Status != enum.DependencyApproved || c.DecidedBy == nil || !q.fetched(c.ID) {
+		t.Errorf("changed files of the same command settle with the decision: %+v", c)
+	}
+}
+
+// The sweep approves the waiting requests that need no one under the current settings (D120): an
+// upgrade that turns on ApproveAnyFiles lets the dependencies that already waited go through
+// without a person, once, and leaves the ones that still need one alone.
+func TestDependenciesRecheckWaiting(t *testing.T) {
+	e := setup(t, 1_000_000)
+	q := &depQueue{}
+	e.Dependencies.Enable(q)
+	e.Dependencies.ApproveEverywhere([]string{"go mod download"})
+	run := e.EngineerRun(t, "Add a dependency")
+	// Waited under the old settings: a listed command, changed files.
+	newMod := []dependencies.DependencyFile{{Path: "go.mod", Content: "module demo\n\nrequire example.com/x v1.0.0\n"}}
+	changed := []dependencies.FileChange{{Path: "go.mod", Change: "changed"}}
+	d := e.ask(t, run, "go mod download", newMod, changed, false)
+	if d.Status != enum.DependencyWaiting || !d.CommandApproved {
+		t.Fatalf("changed files with a listed command wait without ApproveAnyFiles: %+v", d)
+	}
+	// A command nobody approved waits too, for a run of its own.
+	other := e.ask(t, e.EngineerRun(t, "Two"), "npm ci", []dependencies.DependencyFile{{Path: "package.json", Content: "{}\n"}}, []dependencies.FileChange{{Path: "package.json", Change: "changed"}}, false)
+	// The settings change, but a waiting request stays put until the sweep.
+	e.Dependencies.ApproveAnyFiles(true)
+	if d, _ = e.Dependencies.DependencyRequest(t.Context(), d.ID); d.Status != enum.DependencyWaiting {
+		t.Fatalf("a waiting request stays put until the sweep: %+v", d)
+	}
+	if n, err := e.Dependencies.RecheckWaitingDependencies(t.Context()); err != nil || n != 1 {
+		t.Fatalf("recheck = %d, %v; want 1", n, err)
+	}
+	got, err := e.Dependencies.DependencyRequest(t.Context(), d.ID)
+	if err != nil || got.Status != enum.DependencyApproved || !got.Automatic || got.DecidedBy != nil || !q.fetched(got.ID) {
+		t.Fatalf("the sweep approved it without a person: %+v, %v", got, err)
+	}
+	if other, _ = e.Dependencies.DependencyRequest(t.Context(), other.ID); other.Status != enum.DependencyWaiting {
+		t.Errorf("a command nobody approved stays with a person: %+v", other)
+	}
+	// Idempotent: the next sweep approves nothing.
+	if n, err := e.Dependencies.RecheckWaitingDependencies(t.Context()); err != nil || n != 0 {
+		t.Errorf("the second sweep = %d, %v; want 0", n, err)
+	}
+}
+
 // A rejection answers the same command with the same files for good: the identical requests that
 // wait with it, and those of later runs, which never reach a person. Other files do.
 func TestDependenciesRejectionRemembered(t *testing.T) {

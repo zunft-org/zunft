@@ -29,6 +29,51 @@ func (q *Queries) ApproveDependencyCommand(ctx context.Context, arg ApproveDepen
 	return err
 }
 
+const approveWaitingDependencyRequest = `-- name: ApproveWaitingDependencyRequest :one
+UPDATE dependency_requests SET status = 'approved', automatic = true, updated_at = now()
+WHERE id = $1 AND status = 'waiting'
+RETURNING id, run_id, repo_id, command, paths, reason, replay, status, files, changes, base_sha, content_key, cache_key, automatic, decided_by, decided_at, decision_reason, fetch_token_hash, fetch_started_at, holder, holder_url, result_bytes, exit_code, output, error, created_at, updated_at, replaced_by, forgotten_at
+`
+
+// A request that waits needs no person under the current settings: the sweep approves it without
+// one (D120), as the check would have.
+func (q *Queries) ApproveWaitingDependencyRequest(ctx context.Context, id uuid.UUID) (DependencyRequest, error) {
+	row := q.db.QueryRow(ctx, approveWaitingDependencyRequest, id)
+	var i DependencyRequest
+	err := row.Scan(
+		&i.ID,
+		&i.RunID,
+		&i.RepoID,
+		&i.Command,
+		&i.Paths,
+		&i.Reason,
+		&i.Replay,
+		&i.Status,
+		&i.Files,
+		&i.Changes,
+		&i.BaseSha,
+		&i.ContentKey,
+		&i.CacheKey,
+		&i.Automatic,
+		&i.DecidedBy,
+		&i.DecidedAt,
+		&i.DecisionReason,
+		&i.FetchTokenHash,
+		&i.FetchStartedAt,
+		&i.Holder,
+		&i.HolderUrl,
+		&i.ResultBytes,
+		&i.ExitCode,
+		&i.Output,
+		&i.Error,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ReplacedBy,
+		&i.ForgottenAt,
+	)
+	return i, err
+}
+
 const approvedDependencyCommands = `-- name: ApprovedDependencyCommands :many
 SELECT c.command, coalesce((SELECT d.paths FROM dependency_requests d
     WHERE d.repo_id = c.repo_id AND d.command = c.command AND d.status IN ('approved', 'fetching', 'ready', 'delivered')

@@ -236,6 +236,13 @@ type Config struct {
 	// they read are unchanged from the base commit (D120), one per line. Unset: the defaults
 	// (DefaultDependencyCommands); "none": every command needs an engineer once per repository.
 	DependencyCommands string `env:"DEPENDENCY_COMMANDS"`
+	// DependencyApproveAnyFiles: an approved command — the deployment's above or an engineer's for
+	// its repository — goes through without a person whatever the dependency files hold (D120).
+	// On, an approved command never waits because its files changed (a dependency bump), which is
+	// for commands that take nothing from the agent but the dependency files and run no code
+	// (go mod download); the sweep then also lets the requests that already waited go through.
+	// Off: the files still have to be the base commit's, or contents a person approved.
+	DependencyApproveAnyFiles bool `env:"DEPENDENCY_APPROVE_ANY_FILES"`
 	// The repo cache: the worker's clone of each repository, fetched every RepoSyncInterval.
 	// Default: zunft/repos in the user's cache directory.
 	RepoCache        string        `env:"REPO_CACHE"`

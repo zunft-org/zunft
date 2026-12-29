@@ -5,8 +5,10 @@
 //
 // A request goes through on its own when its command is approved (by the deployment for every
 // repository, or by a person for this one), and its files are the run's base commit's or contents
-// a person approved. Otherwise a person decides in the run's case whenever they get to it: the
-// run doesn't wait. An Engineer run then ends with its change paused, and once every decision is
+// a person approved. With the deployment's ApproveAnyFiles, an approved command suffices whatever
+// its files hold, and the sweep lets the requests that already waited go through. Otherwise a
+// person decides in the run's case whenever they get to it: the run doesn't wait. An Engineer run
+// then ends with its change paused, and once every decision is
 // in, a new run continues the task, with what was approved in its sandbox.
 //
 // Agents word the command that installs the same dependencies each in their own way, so one
@@ -75,6 +77,8 @@ type Service struct {
 	settled func(ctx context.Context, runID uuid.UUID) error
 	// everywhere are the commands the deployment approves for every repository (D120).
 	everywhere []string
+	// anyFiles: an approved command needs no person whatever the dependency files hold (D120).
+	anyFiles bool
 }
 
 // New makes the service and lets a run's briefing name the requests its runner repeats before
@@ -92,6 +96,14 @@ func (s *Service) Enable(q DependencyQueue) { s.deps = q }
 // ApproveEverywhere sets the commands that need no person's approval in any repository when
 // their files are unchanged, as the deployment lists them (D120).
 func (s *Service) ApproveEverywhere(commands []string) { s.everywhere = commands }
+
+// ApproveAnyFiles makes an approved command need no person whatever the dependency files hold: a
+// change to them (a dependency bump) no longer asks once its command is approved. Off: the files
+// have to be the base commit's, or contents a person approved.
+func (s *Service) ApproveAnyFiles(on bool) { s.anyFiles = on }
+
+// AnyFiles reports whether an approved command needs no person whatever its files are.
+func (s *Service) AnyFiles() bool { return s.anyFiles }
 
 // CommandsEverywhere are the commands the deployment approves for every repository.
 func (s *Service) CommandsEverywhere() []string { return s.everywhere }
@@ -487,7 +499,8 @@ type DependencyCheck struct {
 
 // RecordDependencyCheck decides how a request goes on. It goes through on its own when its
 // command is approved for the repository and its files are the base commit's, or contents a
-// person approved with that command; then the fetch starts, and what the run asked for before in
+// person approved with that command; with the deployment's ApproveAnyFiles, the approval alone
+// suffices whatever the files hold. Then the fetch starts, and what the run asked for before in
 // other words, for files this request covers, stops waiting for a person. A command with files
 // that a person rejected before is rejected again without asking. Otherwise a person decides,
 // except for a replay, which is skipped.
@@ -516,7 +529,7 @@ func (s *Service) RecordDependencyCheck(ctx context.Context, id uuid.UUID, c Dep
 			contentOK = true
 		}
 		same := allUnchanged(c.Changes)
-		automatic := commandOK && (same || contentOK)
+		automatic := commandOK && (s.anyFiles || same || contentOK)
 		status, reason := enum.DependencyWaiting, ""
 		switch {
 		case automatic:
@@ -636,10 +649,10 @@ var auditActions = map[enum.DependencyStatus]string{enum.DependencyApproved: "de
 
 // settles says what a decision on one waiting request does to another in the same repository.
 // An approval approves a request for the same command that then needs no one (its files are its
-// base commit's, or the ones just approved), and replaces one for another command whose files
-// the approved one covers. A rejection rejects a request for the same command with the same
-// files. "" is: nothing, it stays with a person.
-func settles(decided, other dbq.DependencyRequest, approve bool) enum.DependencyStatus {
+// base commit's, or the ones just approved; with the deployment's ApproveAnyFiles, any files),
+// and replaces one for another command whose files the approved one covers. A rejection rejects a
+// request for the same command with the same files. "" is: nothing, it stays with a person.
+func settles(decided, other dbq.DependencyRequest, approve bool, anyFiles bool) enum.DependencyStatus {
 	var changes []FileChange
 	if json.Unmarshal(other.Changes, &changes) != nil {
 		return ""
@@ -650,7 +663,7 @@ func settles(decided, other dbq.DependencyRequest, approve bool) enum.Dependency
 		return enum.DependencyRejected
 	case !approve:
 		return ""
-	case other.Command == decided.Command && (same || allUnchanged(changes)):
+	case other.Command == decided.Command && (anyFiles || same || allUnchanged(changes)):
 		return enum.DependencyApproved
 	case other.Command != decided.Command && covers(decided, other):
 		return enum.DependencyReplaced
@@ -707,7 +720,7 @@ func (s *Service) DecideDependencies(ctx context.Context, by core.User, id uuid.
 		}
 		for _, w := range others {
 			var u dbq.DependencyRequest
-			outcome := settles(d, w, approve)
+			outcome := settles(d, w, approve, s.anyFiles)
 			switch outcome {
 			case "":
 				continue
@@ -794,7 +807,7 @@ func (s *Service) WaitingDependencyRequests(ctx context.Context) ([]DependencyRe
 			if i == j || w.RepoID != asked[i].RepoID {
 				continue
 			}
-			if outcome := settles(asked[i], w, true); outcome != "" {
+			if outcome := settles(asked[i], w, true, s.anyFiles); outcome != "" {
 				out[i].Settles = append(out[i].Settles, SettledRequest{ID: w.ID, RunID: w.RunID, Role: rows[j].RunRole, Command: w.Command, Outcome: outcome})
 			}
 		}
@@ -1098,17 +1111,20 @@ func (s *Service) brief(ctx context.Context, run runs.Run) (runs.DependencyBrief
 	for i, r := range rows {
 		approved[i] = ApprovedCommand{Command: r.Command, Paths: r.Paths}
 	}
-	return runs.DependencyBrief{Replays: replays, Prompt: briefText(approved, replays)}, nil
+	return runs.DependencyBrief{Replays: replays, Prompt: briefText(approved, replays, s.anyFiles)}, nil
 }
 
 // briefText tells an agent, in its prompt, which commands engineers approved for the repository
 // and which of them ran before it started. The commands approved in every repository are in the
 // tool's description.
-func briefText(approved []ApprovedCommand, replays []runs.DependencyReplay) string {
+func briefText(approved []ApprovedCommand, replays []runs.DependencyReplay, anyFiles bool) string {
 	var parts []string
 	if len(approved) > 0 {
-		parts = append(parts, "Engineers approved for this repository: "+CommandList(approved)+
-			". Asked for exactly as written, with unchanged files, these go through at once, like the commands the tool's description names; "+
+		through := "Asked for exactly as written, with unchanged files, these go through at once, like the commands the tool's description names; "
+		if anyFiles {
+			through = "Asked for exactly as written, these go through at once whatever the files hold, like the commands the tool's description names; "
+		}
+		parts = append(parts, "Engineers approved for this repository: "+CommandList(approved)+". "+through+
 			"any other command waits for an engineer. So use one of them when it installs what you need.")
 	}
 	if len(replays) > 0 {
@@ -1175,9 +1191,11 @@ func (s *Service) PausesForDependencies(ctx context.Context, q *dbq.Queries, run
 	return n > 0, err
 }
 
-// SweepDependencies cancels requests whose run ended before it sent their files, and fails
-// fetches that outlived their time limit (their worker stopped); those a person decided continue
-// their task.
+// SweepDependencies cancels requests whose run ended before it sent their files, fails fetches
+// that outlived their time limit (their worker stopped; those a person decided continue their
+// task), and lets the waiting requests go through that need no one under the current settings
+// (D120): an upgrade then settles the dependencies that waited under the old ones, without a
+// person.
 func (s *Service) SweepDependencies(ctx context.Context, fetchTimeout time.Duration) error {
 	if _, err := s.q.CancelDependencyFilesOfEndedRuns(ctx); err != nil {
 		return err
@@ -1191,7 +1209,109 @@ func (s *Service) SweepDependencies(ctx context.Context, fetchTimeout time.Durat
 			return err
 		}
 	}
+	if n, err := s.RecheckWaitingDependencies(ctx); err != nil {
+		return err
+	} else if n > 0 {
+		s.log.Info("a sweep approved the waiting dependencies that need no one", "count", n)
+	}
 	return nil
+}
+
+// RecheckWaitingDependencies approves the requests that wait for a person but need no one under
+// the current settings: their command is approved for the repository, and the approval covers
+// whatever the files hold (ApproveAnyFiles), or the files are the base commit's, or contents a
+// person approved meanwhile. Exactly what the check would decide now, so the sweep settles what
+// an upgrade changed, and a person decides nothing twice. Approved requests fetch as the check
+// would have made them automatic; their tasks go on when the run is still going. It returns how
+// many it approved.
+func (s *Service) RecheckWaitingDependencies(ctx context.Context) (int, error) {
+	if s.deps == nil {
+		return 0, nil
+	}
+	waiting, err := s.q.WaitingDependencyRequests(ctx)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, r := range waiting {
+		u, withdrawn, err := s.recheckWaiting(ctx, r.ID)
+		if err != nil {
+			return n, err
+		}
+		if u == nil {
+			continue
+		}
+		n++
+		s.runs.Note(ctx, r.RunID, "The dependencies go through without a person: the command is approved for this repository. Fetching.")
+		for _, w := range withdrawn {
+			s.runs.Note(ctx, w.RunID, fmt.Sprintf("`%s` no longer waits for an engineer: the approved `%s` covers its files.", w.Command, u.Command))
+		}
+	}
+	return n, nil
+}
+
+// recheckWaiting approves one waiting request when the current settings need no one for it, as
+// the check would have decided: its command is approved, and anyFiles, the base commit's files,
+// or a person's approved contents cover it. Nothing happens when a person decided it meanwhile;
+// it returns the approved request and the ones it replaced, or nil.
+func (s *Service) recheckWaiting(ctx context.Context, id uuid.UUID) (*dbq.DependencyRequest, []dbq.DependencyRequest, error) {
+	var approved *dbq.DependencyRequest
+	var withdrawn []dbq.DependencyRequest
+	err := dbq.InTx(ctx, s.pool, func(tx pgx.Tx, q *dbq.Queries) error {
+		d, err := q.GetDependencyRequest(ctx, id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if d.Status != enum.DependencyWaiting {
+			return nil
+		}
+		commandOK, err := s.commandApproved(ctx, q, d.RepoID, d.Command)
+		if err != nil {
+			return err
+		}
+		contentOK := false
+		switch last, err := q.LatestDependencyDecision(ctx, dbq.LatestDependencyDecisionParams{RepoID: d.RepoID, ContentKey: d.ContentKey}); {
+		case errors.Is(err, pgx.ErrNoRows):
+		case err != nil:
+			return err
+		default:
+			contentOK = last.Status != enum.DependencyRejected
+		}
+		same := false
+		var changes []FileChange
+		if json.Unmarshal(d.Changes, &changes) == nil {
+			same = allUnchanged(changes)
+		}
+		if !(commandOK && (s.anyFiles || same || contentOK)) {
+			return nil
+		}
+		u, err := q.ApproveWaitingDependencyRequest(ctx, d.ID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil // a person decided it right now
+		}
+		if err != nil {
+			return err
+		}
+		others, err := q.OtherWaitingDependencyRequests(ctx, dbq.OtherWaitingDependencyRequestsParams{RepoID: d.RepoID, ID: d.ID})
+		if err != nil {
+			return err
+		}
+		for _, w := range others {
+			if w.RunID != d.RunID || !covers(u, w) {
+				continue
+			}
+			if _, err := q.ReplaceDependencyRequest(ctx, dbq.ReplaceDependencyRequestParams{ID: w.ID, ReplacedBy: &u.ID}); err != nil {
+				return err
+			}
+			withdrawn = append(withdrawn, w)
+		}
+		approved = &u
+		return s.deps.EnqueueDependencyFetch(ctx, tx, u.ID)
+	})
+	return approved, withdrawn, err
 }
 
 // TailString is the end of s, at most n bytes of it.

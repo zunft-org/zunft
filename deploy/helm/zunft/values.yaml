@@ -167,6 +167,14 @@ runs:
     #   - go mod download
     #   - npm ci
     #   - uv sync
+    # An approved command — the deployment's below or an engineer's for its repository (D120) —
+    # runs whatever the dependency files hold: with true, a change to them (a dependency bump)
+    # never needs an engineer again once its command is approved, and the sweep lets the requests
+    # that already waited go through. With false (default) an approved command still waits when
+    # its files differ from the base commit, unless a person approved these very files. For
+    # commands that take nothing from the agent but the dependency files and run no code
+    # (go mod download).
+    approveAnyFiles: false
     # Fetch pods may reach any address but these: the cluster's own networks and the cloud's
     # metadata address. Set them to your cluster's pod, service and node ranges.
     egressExcept:

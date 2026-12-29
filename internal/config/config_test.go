@@ -101,6 +101,21 @@ func TestDependencyCommandList(t *testing.T) {
 	}
 }
 
+// An approved command needs no person whatever its files hold when the deployment says so (D120).
+func TestDependencyApproveAnyFiles(t *testing.T) {
+	if cfg, err := Load(); err != nil || cfg.DependencyApproveAnyFiles {
+		t.Fatalf("unset = %v, %v; want false", cfg.DependencyApproveAnyFiles, err)
+	}
+	t.Setenv("ZUNFT_DEPENDENCY_APPROVE_ANY_FILES", "true")
+	if cfg, err := Load(); err != nil || !cfg.DependencyApproveAnyFiles {
+		t.Errorf("on = %v, %v; want true", cfg.DependencyApproveAnyFiles, err)
+	}
+	t.Setenv("ZUNFT_DEPENDENCY_APPROVE_ANY_FILES", "false")
+	if cfg, err := Load(); err != nil || cfg.DependencyApproveAnyFiles {
+		t.Errorf("off = %v, %v; want false", cfg.DependencyApproveAnyFiles, err)
+	}
+}
+
 // A person opens the pull requests for Zunft's changes unless the App is told to (D124).
 func TestGitHubPullAuthor(t *testing.T) {
 	cfg, err := Load()
