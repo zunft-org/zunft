@@ -132,6 +132,19 @@ func TestGitHubPullAuthor(t *testing.T) {
 	}
 }
 
+// The cooperating tools' identities are a comma-separated list, as the Helm chart joins them
+// (D153): each entry matches a commit's author login, email or name.
+func TestGitHubToolLogins(t *testing.T) {
+	if cfg, err := Load(); err != nil || len(cfg.GitHubToolLogins) != 0 {
+		t.Fatalf("unset = %v, %v; want none", cfg.GitHubToolLogins, err)
+	}
+	t.Setenv("ZUNFT_GITHUB_TOOL_LOGINS", "artifactsync[bot],pathfinder")
+	cfg, err := Load()
+	if err != nil || !slices.Equal(cfg.GitHubToolLogins, []string{"artifactsync[bot]", "pathfinder"}) {
+		t.Errorf("listed = %v, %v", cfg.GitHubToolLogins, err)
+	}
+}
+
 // The runs' limits have their defaults here only: the agents take what they are given, so a
 // limit of 0 is refused where it is read, and not replaced by a second default further down.
 func TestRunLimits(t *testing.T) {

@@ -41,6 +41,12 @@ type Config struct {
 	// Author and committer of the commits runs make, e.g. the GitHub App's bot.
 	GitAuthorName  string
 	GitAuthorEmail string
+	// GitHubToolLogins are the identities of Zunft's cooperating tools beyond GitHub's own bot
+	// convention (author type Bot, or a login ending in [bot]): tools like artifactsync or a fork
+	// rebaser push to the zunft/ branch after its pull request is open, and Zunft keeps managing
+	// the branch over their commits. Each entry is matched against a commit's author login, email
+	// or name (D153). A commit by anyone else hands the branch back to them.
+	GitHubToolLogins []string
 	// Local paths as repository remotes, for development only.
 	AllowLocalRepos bool
 	// What the runner configures the harness with.
@@ -185,7 +191,7 @@ type Run struct {
 	TimeLimitSeconds int       `json:"timeLimitSeconds" doc:"The run's working time; waiting for the model is added to its deadline"`
 	Error            string    `json:"error"`
 	// Reason: why the run was started. It is set once, when the run is created.
-	Reason enum.RunReason `json:"reason" enum:"start,checks,conflict,dependencies,answer,revision,input,moved" doc:"start: its work from the start, also when started again or retried; checks: the Engineer fixes failed checks of the task's pull request; conflict: it rebases a branch that can't merge; dependencies, answer, revision: it goes on from an earlier run's commits, after a decision on dependencies, an answer to its question, or QA's request for changes; input: it goes on from the task's commits with a person's input; moved: it puts a change on top of what someone else pushed to the task's branch, after its push was refused for that"`
+	Reason enum.RunReason `json:"reason" enum:"start,checks,conflict,dependencies,answer,revision,input,moved,review" doc:"start: its work from the start, also when started again or retried; checks: the Engineer fixes failed checks of the task's pull request; conflict: it rebases a branch that can't merge; dependencies, answer, revision: it goes on from an earlier run's commits, after a decision on dependencies, an answer to its question, or QA's request for changes; input: it goes on from the task's commits with a person's input; moved: it puts a change on top of what someone else pushed to the task's branch, after its push was refused for that; review: it addresses the requested changes of a review of the task's pull request"`
 	// ContinuesRunID: the Engineer run whose commits this one goes on from, for a reason that
 	// continues one (D99, D100, D102).
 	ContinuesRunID *uuid.UUID `json:"continuesRunId"`

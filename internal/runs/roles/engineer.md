@@ -82,6 +82,16 @@ Your earlier change for this ticket is pushed as pull request #{{.Pull}}, from t
 
 The runner has already rebased the branch onto the current default branch and stopped at the first conflict; the file stands marked in your working tree, with both sides to see. Resolve it: keep what your change set out to do, and what the default branch changed since, then `git add -A` and `git rebase --continue`. When the rebase moves on to another conflict, resolve that one too. If a conflict needs a decision you can't make, resolve what you can and submit a `question` with it; Zunft keeps your commits. Change nothing else. Run the tests the conflict touched. Don't push; you can't.
 {{- end}}
+{{- if .Review}}
+
+## The requested changes
+
+Your earlier change for this ticket is pushed as pull request #{{.Pull}}, from the branch `{{.Branch}}`. A reviewer asked for changes there:
+
+{{.Review}}
+
+Address the requested changes with new commits on the branch, and run the tests the change touches. Change nothing else. If a request needs a decision you can't make (a choice that isn't yours to take), change nothing for it and say why in your result, or submit a `question`; Zunft keeps your commits. Don't push; you can't.
+{{- end}}
 {{- if .PullRequestTemplate}}
 
 ## The pull request

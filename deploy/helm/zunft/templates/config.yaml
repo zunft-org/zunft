@@ -33,6 +33,7 @@ data:
   ZUNFT_GITHUB_APP_ID: {{ .Values.github.appID | int64 | quote }}
   {{- end }}
   ZUNFT_GITHUB_PULL_AUTHOR: {{ .Values.github.pullAuthor | quote }}
+  ZUNFT_GITHUB_TOOL_LOGINS: {{ join "," .Values.github.toolLogins | quote }}
   ZUNFT_RUN_BACKEND: {{ .Values.runs.backend | quote }}
   # How runs reach the server's and the worker's internal ports, from their own namespace.
   ZUNFT_RUN_URL: "http://{{ $name }}.{{ .Release.Namespace }}.svc:8071"

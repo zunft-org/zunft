@@ -207,6 +207,8 @@ func outboxEvents(add func(CaseEvent), ob *outbox.Item, what string) {
 				why = "A review of new commits: it replaces the review an engineer acked for this pull request."
 			case ob.ChecksFix != nil:
 				why = "A fix for the pull request's failing checks."
+			case ob.ReviewFix != nil:
+				why = "A fix for " + ob.ReviewFix.Reviewer + "'s requested changes of the pull request."
 			}
 			add(CaseEvent{At: *ob.DecidedAt, Role: "zunft", Who: "Zunft", Text: "let " + what + " go without an ack", Detail: why})
 		case ob.Status == enum.OutboxRejected:

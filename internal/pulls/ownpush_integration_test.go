@@ -140,7 +140,7 @@ func TestFixesGoWithoutAck(t *testing.T) {
 			want = append(want, fmt.Sprintf("- `%s`: a fix for the failing checks `test` (push %d of at most 3)", sha, n+1))
 		}
 		if i < 3 {
-			want = append(want, "Zunft makes at most 3 such pushes on a pull request, fixes for failing checks and rebases together. After that, a push waits")
+			want = append(want, "Zunft makes at most 3 such pushes on a pull request: fixes for failing checks and requested changes, and rebases. After that, a push waits")
 		} else {
 			want = append(want, "Zunft has made its 3 such pushes on this pull request")
 		}
@@ -176,7 +176,7 @@ func TestFixesGoWithoutAck(t *testing.T) {
 		"Checks failed on `" + cs.Branch + "` at `" + head[:8] + "`: `test`.",
 		"**A fix by Zunft's Engineer waits for an engineer's ack in Zunft** before it is pushed, because Zunft made its 3 pushes without an ack on this pull request.",
 		"(push 3 of at most 3)",
-		"Zunft has made its 3 such pushes on this pull request, fixes for failing checks and rebases together. The next push waits for an engineer's ack in Zunft.",
+		"Zunft has made its 3 such pushes on this pull request: fixes for failing checks and requested changes, and rebases. The next push waits for an engineer's ack in Zunft.",
 	}, "is fixing them")
 }
 

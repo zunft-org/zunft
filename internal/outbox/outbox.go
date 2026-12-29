@@ -44,10 +44,13 @@ type Item struct {
 	ReviewRequestID *uuid.UUID `json:"reviewRequestId,omitempty"`
 	// ChecksFix: the change fixes the failing checks of the ticket's pull request (step 5b).
 	ChecksFix *ChecksFix `json:"checksFix,omitempty"`
-	// WithoutAck: Zunft acked it itself. A push is a fix for the failing checks of the task's
-	// pull request (ChecksFix), or else a rebase of its branch, of the few Zunft pushes on its
-	// own (D140). A review replaces the one an engineer acked for the same pull request (D146).
-	WithoutAck bool `json:"withoutAck" doc:"Zunft acked it itself: a push that is a fix for failing checks or a rebase of a branch only Zunft pushed to, of the few it pushes on its own (D140); or a review of new commits that replaces the review an engineer acked for the pull request (D146)"`
+	// ReviewFix: the change addresses the requested changes of the ticket's pull request (D153).
+	ReviewFix *ReviewFix `json:"reviewFix,omitempty"`
+	// WithoutAck: Zunft acked it itself. A push is a fix for the failing checks or requested
+	// changes of the task's pull request (ChecksFix, ReviewFix), or else a rebase of its branch,
+	// of the few Zunft pushes on its own (D140). A review replaces the one an engineer acked for
+	// the same pull request (D146).
+	WithoutAck bool `json:"withoutAck" doc:"Zunft acked it itself: a push that is a fix for failing checks or requested changes, or a rebase of a branch only Zunft pushed to, of the few it pushes on its own (D140); or a review of new commits that replaces the review an engineer acked for the pull request (D146)"`
 	// OpenPullURL: the change is pushed and waits for a person to open its pull request there, so
 	// that they are its author (D124).
 	OpenPullURL string     `json:"openPullUrl,omitempty" doc:"Where a person opens the pull request for the pushed change: the code host's form, filled in. Empty where Zunft opened it, one was open already, or there is none to open"`
@@ -76,6 +79,14 @@ type ChecksFix struct {
 	// NoLongerFails: the checks were run again since, and don't fail any more (D127). The fix
 	// stays for a person to decide on: Zunft doesn't push it on its own.
 	NoLongerFails bool `json:"noLongerFails" doc:"The checks were run again since and don't fail any more"`
+}
+
+// ReviewFix is the pull request whose requested changes a change addresses, and who asked (D153).
+type ReviewFix struct {
+	PullID   uuid.UUID `json:"pullId"`
+	Number   int       `json:"number"`
+	URL      string    `json:"url"`
+	Reviewer string    `json:"reviewer"`
 }
 
 // Enqueuer starts carrying out an acked item, in the transaction of the ack.
@@ -155,6 +166,12 @@ func (s *Service) itemFrom(ctx context.Context, o dbq.OutboxItem) Item {
 				for _, f := range failures {
 					it.ChecksFix.Checks = append(it.ChecksFix.Checks, f.Name)
 				}
+			}
+		}
+		// Same for a requested change a review asked for (D153).
+		if c, err := s.engineer.RequestsFixed(ctx, *o.RunID); err == nil && c != nil {
+			if pr, err := s.q.GetPullRequest(ctx, c.PullRequestID); err == nil {
+				it.ReviewFix = &ReviewFix{PullID: pr.ID, Number: int(pr.Number), URL: pr.Url, Reviewer: c.Reviewer}
 			}
 		}
 	}
@@ -352,14 +369,14 @@ func (s *Service) proposeChangeSet(ctx context.Context, q *dbq.Queries, tc engin
 }
 
 // After the ack of a task's change, Zunft keeps its pull request green and mergeable on its own
-// (D140): a fix for the pull request's failing checks (D97), and a rebase of a branch that
-// can't be merged any more (D133), are pushed without another ack. At most MaxAutoPushes per
-// pull request, so that a loop of failing fixes doesn't run unattended; each is told on the pull
-// request, in the comment Zunft keeps there. Every one is checked and reviewed by QA like any
-// change, and goes only onto the commit it starts from.
+// (D140): a fix for the pull request's failing checks (D97) or requested changes (D153), and a
+// rebase of a branch that can't be merged any more (D133), are pushed without another ack. At
+// most MaxAutoPushes per pull request, so that a loop of failing fixes doesn't run unattended;
+// each is told on the pull request, in the comment Zunft keeps there. Every one is checked and
+// reviewed by QA like any change, and goes only onto the commit it starts from.
 
 // MaxAutoPushes is how many pushes Zunft makes onto a pull request without an ack: fixes for
-// failing checks and rebases together (D140).
+// failing checks and requested changes, and rebases together (D140).
 const MaxAutoPushes = 3
 
 // ackItself acks the push just proposed if it is one Zunft makes on its own. It returns the
@@ -378,11 +395,13 @@ func (s *Service) ackItself(ctx context.Context, it Item, cs engineer.ChangeSet)
 }
 
 // autoAck acks a push itself when its change is a fix for the failing checks of the task's pull
-// request, or a rebase of its branch, the pull request is open and fewer than MaxAutoPushes
-// went that way. GitHub is asked at that moment: the branch must still be at the commit the
-// change goes on top of. For a fix, a check must still fail there (D127): one that was run
-// again and passed gets no fix pushed unasked. For a rebase, which replaces the branch's
-// commits, every one of them must be Zunft's. Otherwise the push waits for an ack.
+// request, for its requested changes, or a rebase of its branch, the pull request is open and
+// fewer than MaxAutoPushes went that way. GitHub is asked at that moment: the branch must still
+// be at the commit the change goes on top of. For a fix, a check must still fail there (D127):
+// one that was run again and passed gets no fix pushed unasked. For a rebase, which replaces
+// the branch's commits, every one of them must be Zunft's own or a cooperating tool's (D153).
+// For a review's fix, the reviewer who asked for changes must still ask (D153): a later approval
+// or dismissal sends the fix to an ack. Otherwise the push waits for an ack.
 func (s *Service) autoAck(ctx context.Context, it Item, cs engineer.ChangeSet) (*Item, error) {
 	if s.github == nil || it.Kind != enum.OutboxPushChangeSet || cs.BundleSize == 0 {
 		return nil, nil
@@ -392,6 +411,10 @@ func (s *Service) autoAck(ctx context.Context, it Item, cs engineer.ChangeSet) (
 		return nil, err
 	}
 	conflict, err := s.engineer.Rebased(ctx, cs.RunID)
+	if err != nil {
+		return nil, err
+	}
+	request, err := s.engineer.RequestsFixed(ctx, cs.RunID)
 	if err != nil {
 		return nil, err
 	}
@@ -405,6 +428,12 @@ func (s *Service) autoAck(ctx context.Context, it Item, cs engineer.ChangeSet) (
 		pullID, onto = check.PullRequestID, check.HeadSha
 	case conflict != nil:
 		pullID, onto = conflict.PullRequestID, conflict.HeadSha
+	case request != nil:
+		// The fix goes on the exact head the review asked about.
+		if cs.BaseSHA != request.HeadSha {
+			return nil, nil
+		}
+		pullID, onto = request.PullRequestID, request.HeadSha
 	default:
 		return nil, nil
 	}
@@ -432,9 +461,16 @@ func (s *Service) autoAck(ctx context.Context, it Item, cs engineer.ChangeSet) (
 		if err != nil || !slices.ContainsFunc(checks, githubapp.CheckRun.Failed) {
 			return nil, err
 		}
-	} else if own, err := s.engineer.OnlyZunftPushed(ctx, cs.WorkItemID, onto); err != nil || !own {
-		// Someone else's commit is on the branch, under Zunft's: replacing it is for a person
-		// to decide.
+	} else if request != nil {
+		// The reviewer who asked for changes still does, as GitHub says now: their latest review
+		// requests them. A later approval or dismissal sends the fix to an ack (D153).
+		still, err := s.reviewStillRequests(ctx, r, int(pr.Number), request.Reviewer)
+		if err != nil || !still {
+			return nil, err
+		}
+	} else if own, err := s.onlyOwned(ctx, r, pr); err != nil || !own {
+		// A person's commit is on the branch, under Zunft's or a tool's: replacing it is for a
+		// person to decide (D153).
 		return nil, err
 	}
 	var out *Item
@@ -455,7 +491,7 @@ func (s *Service) autoAck(ctx context.Context, it Item, cs engineer.ChangeSet) (
 			return err
 		}
 		if err := core.WriteAudit(ctx, q, core.SystemActor(), "outbox.ack", o.ID.String(), map[string]any{
-			"title": o.Title, "withoutAck": n, "of": MaxAutoPushes, "rebase": conflict != nil, "pullRequest": pr.Number,
+			"title": o.Title, "withoutAck": n, "of": MaxAutoPushes, "rebase": conflict != nil, "review": request != nil, "pullRequest": pr.Number,
 		}); err != nil {
 			return err
 		}
@@ -467,6 +503,26 @@ func (s *Service) autoAck(ctx context.Context, it Item, cs engineer.ChangeSet) (
 		return nil, nil
 	}
 	return out, err
+}
+
+// reviewStillRequests asks GitHub whether a reviewer still asks for changes on a pull request:
+// their latest review that stands requests them (D153). A later approval or dismissal since the
+// request says the fix for it is only for a person to push.
+func (s *Service) reviewStillRequests(ctx context.Context, r githubapp.Repo, number int, reviewer string) (bool, error) {
+	reviews, err := s.github.Reviews(ctx, r, number)
+	if err != nil {
+		return false, err
+	}
+	latest, ok := githubapp.Review{}, false
+	for _, rv := range reviews {
+		if rv.User != reviewer || rv.State == "DISMISSED" {
+			continue
+		}
+		if !ok || rv.SubmittedAt.After(latest.SubmittedAt) {
+			latest, ok = rv, true
+		}
+	}
+	return ok && latest.State == "CHANGES_REQUESTED", nil
 }
 
 // OwnPushes lists the pushes Zunft made for a task without an ack, oldest first (D140).
@@ -526,15 +582,17 @@ const (
 	WaitsOthersCommits
 )
 
-// PullPush is the push of a fix for a pull request's failing checks, or of a rebase of its
-// branch, as the comment Zunft keeps on the pull request tells it (D140, D141).
+// PullPush is the push of a fix for a pull request's failing checks or requested changes, or of
+// a rebase of its branch, as the comment Zunft keeps on the pull request tells it (D140, D141).
 type PullPush struct {
 	Item uuid.UUID
 	Pull uuid.UUID
 	// Rebase: it replaces the branch with its commits on the current default branch. Else it is
-	// a fix for the failing Checks.
-	Rebase bool
-	Checks []string
+	// a fix for the failing Checks, or for the requested changes of the Reviewer (D153).
+	Rebase   bool
+	Review   bool
+	Reviewer string
+	Checks   []string
 	// Onto is the pull request's commit it goes on top of or replaces; Head is its own.
 	Onto, Head string
 	Summary    string
@@ -585,8 +643,9 @@ func (s *Service) WaitingPush(ctx context.Context, workItemID uuid.UUID) (*PullP
 }
 
 // pullPush describes an item for its pull request's comment. nil when the item isn't the push
-// of a fix for failing checks or of a rebase. Why a waiting one waits is said as things stand
-// now, by what Zunft holds: the rule that lets one go asks GitHub too (autoAck).
+// of a fix for failing checks or requested changes, or of a rebase. Why a waiting one waits is
+// said as things stand now, by what Zunft holds: the rule that lets one go asks GitHub too
+// (autoAck).
 func (s *Service) pullPush(ctx context.Context, o dbq.OutboxItem) (*PullPush, error) {
 	if o.Kind != enum.OutboxPushChangeSet || o.RunID == nil || o.ChangeSetID == nil || o.WorkItemID == nil {
 		return nil, nil
@@ -596,6 +655,10 @@ func (s *Service) pullPush(ctx context.Context, o dbq.OutboxItem) (*PullPush, er
 		return nil, err
 	}
 	conflict, err := s.engineer.Rebased(ctx, *o.RunID)
+	if err != nil {
+		return nil, err
+	}
+	request, err := s.engineer.RequestsFixed(ctx, *o.RunID)
 	if err != nil {
 		return nil, err
 	}
@@ -612,6 +675,8 @@ func (s *Service) pullPush(ctx context.Context, o dbq.OutboxItem) (*PullPush, er
 		}
 	case conflict != nil:
 		p.Pull, p.Onto, p.Rebase = conflict.PullRequestID, conflict.HeadSha, true
+	case request != nil:
+		p.Pull, p.Onto, p.Review, p.Reviewer = request.PullRequestID, request.HeadSha, true, request.Reviewer
 	default:
 		return nil, nil
 	}
@@ -643,13 +708,51 @@ func (s *Service) pullPush(ctx context.Context, o dbq.OutboxItem) (*PullPush, er
 	case pr.AutoPushes >= MaxAutoPushes:
 		p.Because = WaitsPushesUsed
 	case p.Rebase:
-		if own, err := s.engineer.OnlyZunftPushed(ctx, *o.WorkItemID, p.Onto); err != nil {
+		if own, err := s.ownBranch(ctx, pr, *o.WorkItemID, p.Onto); err != nil {
 			return nil, err
 		} else if !own {
 			p.Because = WaitsOthersCommits
 		}
 	}
 	return &p, nil
+}
+
+// onlyOwned asks GitHub whether every commit of a pull request's branch is Zunft's own or one of
+// its cooperating tools' (D153): the branch's own commits, between its head and the merge base
+// with the base branch, where the branch parts from it. A rebase replaces those commits, so a
+// person's among them is for a person to decide (D140); a cooperating tool's are counted as
+// Zunft's own. The base branch's head is no bound once it has moved on, so the merge base is.
+func (s *Service) onlyOwned(ctx context.Context, r githubapp.Repo, pr dbq.PullRequest) (bool, error) {
+	fork, err := s.github.MergeBase(ctx, r, pr.BaseBranch, pr.HeadBranch)
+	if err != nil {
+		return false, err
+	}
+	commits, err := s.github.BranchCommits(ctx, r, pr.HeadBranch)
+	if err != nil {
+		return false, err
+	}
+	for _, c := range commits {
+		if c.SHA == fork {
+			break // the branch's own commits end where it parts from its base
+		}
+		if !s.engineer.IsOwnCommit(c) {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// ownBranch is onlyOwned where the App covers the repository, else what Zunft itself pushed
+// (engineer.OnlyZunftPushed): without the App there are no tools on the branch to count.
+func (s *Service) ownBranch(ctx context.Context, pr dbq.PullRequest, workItem uuid.UUID, onto string) (bool, error) {
+	if s.github != nil {
+		if repo, err := s.runs.Repo(ctx, pr.RepoID); err != nil {
+			return false, err
+		} else if r, ok := s.github.Covers(repo.Remote); ok {
+			return s.onlyOwned(ctx, r, pr)
+		}
+	}
+	return s.engineer.OnlyZunftPushed(ctx, workItem, onto)
 }
 
 func (s *Service) Get(ctx context.Context, id uuid.UUID) (Item, error) {
@@ -716,7 +819,7 @@ func (it *Item) Push() *pipeline.Push {
 	if it == nil {
 		return nil
 	}
-	return &pipeline.Push{Status: it.Status, Fix: it.ChecksFix != nil, OpenPull: it.OpenPullURL != "", Moved: it.movedTo != ""}
+	return &pipeline.Push{Status: it.Status, Fix: it.ChecksFix != nil, ReviewFix: it.ReviewFix != nil, OpenPull: it.OpenPullURL != "", Moved: it.movedTo != ""}
 }
 
 func (s *Service) CountPending(ctx context.Context) (int, error) {

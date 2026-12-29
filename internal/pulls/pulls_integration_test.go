@@ -125,7 +125,7 @@ func setupWith(t *testing.T, change func(*agents.Config)) *env {
 	}
 	c := core.New(pool, slog.Default())
 	u, _ := c.LoginOIDC(t.Context(), core.OIDCIdentity{Subject: "lena", DisplayName: "Lena Hoffmann"})
-	cfg := agents.Config{Runs: runs.Config{TokenBudget: 1000, AllowLocalRepos: true}, QA: qa.Config{Timeout: time.Hour, MaxParts: 10, Parallel: 3, SplitTokenBudget: 10_000_000}}
+	cfg := agents.Config{Runs: runs.Config{TokenBudget: 1000, AllowLocalRepos: true, GitAuthorEmail: "t@example.com"}, QA: qa.Config{Timeout: time.Hour, MaxParts: 10, Parallel: 3, SplitTokenBudget: 10_000_000}}
 	if change != nil {
 		change(&cfg)
 	}

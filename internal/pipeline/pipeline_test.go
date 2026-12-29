@@ -73,6 +73,10 @@ func TestWhereATaskStands(t *testing.T) {
 		{"a fix is reviewed", Task{Run: run(enum.RunSucceeded, enum.RunChecks), Change: &Change{Status: enum.ChangeSetReviewing, QA: enum.RunRunning}, Pulls: []runs.PullRequest{failing}}, Standing{StageReview, StateActive, "QA reviews the change"}},
 		{"a fix waits for the ack", Task{Run: run(enum.RunSucceeded, enum.RunChecks), Change: change(enum.ChangeSetReady), Push: &Push{Status: enum.OutboxPending, Fix: true}, Pulls: []runs.PullRequest{failing}}, Standing{StageShip, StateYou, "A fix for failing checks waits for your ack"}},
 		{"a rebase", Task{Run: run(enum.RunRunning, enum.RunConflict), Pulls: []runs.PullRequest{open}}, Standing{StageImplement, StateActive, "The Engineer rebases #12 onto main"}},
+		// A review asked for changes (D153): the Engineer addresses them on the reviewed head.
+		{"a review fix", Task{Run: run(enum.RunRunning, enum.RunReview), Pulls: []runs.PullRequest{open}}, Standing{StageImplement, StateActive, "The Engineer addresses the requested changes on #12"}},
+		{"a review fix waits for a slot", Task{Run: run(enum.RunQueued, enum.RunReview), Pulls: []runs.PullRequest{open}}, Standing{StageImplement, StatePending, "Waits for a model slot, to address the requested changes on #12"}},
+		{"a review fix waits for the ack", Task{Run: run(enum.RunSucceeded, enum.RunReview), Change: change(enum.ChangeSetReady), Push: &Push{Status: enum.OutboxPending, ReviewFix: true}, Pulls: []runs.PullRequest{open}}, Standing{StageShip, StateYou, "A fix for the requested changes waits for your ack"}},
 		{"a revision", Task{Run: run(enum.RunRunning, enum.RunRevision), Round: 1, Rounds: 2}, Standing{StageImplement, StateActive, "The Engineer makes the changes QA asked for (round 1 of 2)"}},
 		{"a revision waits", Task{Run: run(enum.RunQueued, enum.RunRevision), Round: 2, Rounds: 2}, Standing{StageImplement, StatePending, "Waits for a model slot, to make the changes QA asked for (round 2 of 2)"}},
 		{"after an answer", Task{Run: run(enum.RunRunning, enum.RunAnswer)}, Standing{StageImplement, StateActive, "The Engineer goes on with the answer"}},

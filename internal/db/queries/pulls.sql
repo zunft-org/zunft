@@ -200,3 +200,31 @@ UPDATE pull_requests SET check_notice_comment_id = @comment_id WHERE id = @id;
 -- name: SetConflictNoticeComment :exec
 -- The id of the one comment the conflicts sweep keeps on the pull request (D133).
 UPDATE pull_requests SET conflict_notice_comment_id = @comment_id WHERE id = @id;
+
+-- name: UpsertPullRequestChangeRequest :one
+-- The first "changes requested" review of a head records what was asked; a later review of the
+-- same head replaces its text, while the record's run and note stay (D153).
+INSERT INTO pull_request_change_requests (pull_request_id, head_sha, review_id, reviewer, body, comments)
+VALUES (@pull_request_id, @head_sha, @review_id, @reviewer, @body, @comments)
+ON CONFLICT (pull_request_id, head_sha) DO UPDATE SET
+	review_id = EXCLUDED.review_id, reviewer = EXCLUDED.reviewer, body = EXCLUDED.body, comments = EXCLUDED.comments, updated_at = now()
+RETURNING *;
+
+-- name: LockPullRequestChangeRequest :one
+-- What a reviewer asked for changes about, locked for the fix that starts for it (D153).
+SELECT * FROM pull_request_change_requests WHERE id = @id FOR UPDATE;
+
+-- name: SetPullRequestChangeRequestRun :exec
+-- The Engineer's fix of the requested changes started for the record.
+UPDATE pull_request_change_requests SET run_id = @run_id, note = '' WHERE id = @id;
+
+-- name: SetPullRequestChangeRequestNote :exec
+-- Why no fix starts for the requested changes.
+UPDATE pull_request_change_requests SET note = @note WHERE id = @id;
+
+-- name: ChangeRequestForRun :one
+SELECT * FROM pull_request_change_requests WHERE run_id = @run_id;
+
+-- name: SetChangeRequestNoticeComment :exec
+-- The id of the one comment that tells of the requested changes Zunft addresses (D153).
+UPDATE pull_requests SET change_request_notice_comment_id = @comment_id WHERE id = @id;

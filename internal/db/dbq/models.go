@@ -467,31 +467,46 @@ type OutboxItem struct {
 }
 
 type PullRequest struct {
-	ID                      uuid.UUID
-	RepoID                  uuid.UUID
-	Number                  int32
-	Url                     string
-	Title                   string
-	HeadBranch              string
-	BaseBranch              string
-	HeadSha                 string
-	State                   enum.PullState
-	Draft                   bool
-	Author                  string
-	WorkItemID              *uuid.UUID
-	CreatedAt               time.Time
-	UpdatedAt               time.Time
-	ReviewRequestID         *uuid.UUID
-	ApprovedBy              string
-	ApprovedAt              *time.Time
-	AutoPushes              int32
-	CheckNoticeCommentID    int64
-	ConflictNoticeCommentID int64
-	ReviewID                int64
-	ReviewHead              string
-	ReviewBody              string
-	ReviewShown             string
-	ReviewNoticeCommentID   int64
+	ID                           uuid.UUID
+	RepoID                       uuid.UUID
+	Number                       int32
+	Url                          string
+	Title                        string
+	HeadBranch                   string
+	BaseBranch                   string
+	HeadSha                      string
+	State                        enum.PullState
+	Draft                        bool
+	Author                       string
+	WorkItemID                   *uuid.UUID
+	CreatedAt                    time.Time
+	UpdatedAt                    time.Time
+	ReviewRequestID              *uuid.UUID
+	ApprovedBy                   string
+	ApprovedAt                   *time.Time
+	AutoPushes                   int32
+	CheckNoticeCommentID         int64
+	ConflictNoticeCommentID      int64
+	ReviewID                     int64
+	ReviewHead                   string
+	ReviewBody                   string
+	ReviewShown                  string
+	ReviewNoticeCommentID        int64
+	ChangeRequestNoticeCommentID int64
+}
+
+type PullRequestChangeRequest struct {
+	ID            uuid.UUID
+	PullRequestID uuid.UUID
+	HeadSha       string
+	ReviewID      int64
+	Reviewer      string
+	Body          string
+	Comments      []byte
+	RunID         *uuid.UUID
+	Note          string
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
 }
 
 type PullRequestCheck struct {

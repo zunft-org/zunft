@@ -60,10 +60,14 @@ llm:
 # pullAuthor: who opens the pull request for a change Zunft pushed (D124). person: an engineer
 # does, from GitHub's form filled in, so they are its author and your review rules ask someone
 # else to review it. app: the App opens a draft as its bot, which one approver can approve alone.
+# toolLogins: the identities of Zunft's cooperating tools (artifactsync, a fork rebaser, ...)
+# that also push to a zunft/ branch, beyond GitHub's own bot convention ([bot]). Zunft keeps
+# managing its pull request over their commits; a commit by anyone else ends its automatic loops.
 github:
   appID: ""
   url: https://github.com
   pullAuthor: person
+  toolLogins: []
   existingSecret: ""
   privateKey: ""
   webhookSecret: ""

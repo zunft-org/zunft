@@ -17,7 +17,7 @@ import (
 // When the default branch moves, a task's pull request can stop being mergeable (D133). The
 // sweep merges each open pull request's head into its repository's default branch, from the
 // repo cache, and notes the files that get in the way; a head that still carries Zunft's own
-// commit starts the Engineer rebasing the branch.
+// commit, or a cooperating tool's (D153), starts the Engineer rebasing the branch.
 
 // Conflicts looks at the open pull requests of tasks and notes for each whether the head still
 // merges into the repository's current default branch, and starts the Engineer's rebase where it
@@ -35,7 +35,7 @@ func (s *Service) Conflicts(ctx context.Context) error {
 		return nil
 	}
 	// The merge is tried against each repository's default branch once per look.
-	type target struct{ base, branch string }
+	type target struct{ base, branch, remote string }
 	targets := map[uuid.UUID]target{}
 	for _, pr := range rows {
 		t, known := targets[pr.RepoID]
@@ -54,7 +54,7 @@ func (s *Service) Conflicts(ctx context.Context) error {
 				s.log.Warn("conflicts: the default branch", "repo", repo.Name, "err", err)
 				continue
 			}
-			t = target{base: base, branch: repo.DefaultBranch}
+			t = target{base: base, branch: repo.DefaultBranch, remote: repo.Remote}
 			targets[pr.RepoID] = t
 		}
 		// The last look already decided this merge against this base and this head.
@@ -87,12 +87,11 @@ func (s *Service) Conflicts(ctx context.Context) error {
 		if c.RunID != nil {
 			continue
 		}
-		// Only a head Zunft pushed itself: someone who pushed after has what they have.
-		last, err := s.q.LastPushedHead(ctx, pr.WorkItemID)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		// A head Zunft itself or one of its cooperating tools pushed is rebased; a person's
+		// commit took the branch over, and has what they have (D153).
+		if own, err := s.keptOwned(ctx, pr, t.remote); err != nil {
 			return err
-		}
-		if last != pr.HeadSha {
+		} else if !own {
 			continue
 		}
 		if run, why, err := s.engineer.StartConflictFix(ctx, c.ID); err != nil {
@@ -110,4 +109,28 @@ func (s *Service) Conflicts(ctx context.Context) error {
 // defaultHead is the default branch's head in the clone at dir.
 func (s *Service) defaultHead(ctx context.Context, dir, branch string) (string, error) {
 	return gitx.Git(ctx, dir, "", "rev-parse", "--verify", "refs/heads/"+branch+"^{commit}")
+}
+
+// keptOwned reports whether Zunft keeps managing the pull request's branch at its head: the head
+// is its own commit or a cooperating tool's (D153). A person's commit hands the branch back to
+// them, and Zunft's automatic loops leave it alone. Without the App, the head Zunft pushed last
+// is the measure.
+func (s *Service) keptOwned(ctx context.Context, pr dbq.PullRequest, remote string) (bool, error) {
+	if s.app != nil {
+		if r, ok := s.app.Covers(remote); ok {
+			commits, err := s.app.BranchCommits(ctx, r, pr.HeadBranch)
+			if err != nil {
+				return false, err
+			}
+			if len(commits) == 0 {
+				return false, nil
+			}
+			return s.engineer.IsOwnCommit(commits[0]), nil
+		}
+	}
+	last, err := s.q.LastPushedHead(ctx, pr.WorkItemID)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return false, err
+	}
+	return last == pr.HeadSha, nil
 }

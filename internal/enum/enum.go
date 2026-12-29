@@ -53,6 +53,9 @@ const (
 	// RunMoved: the Engineer puts a change on top of what someone else pushed to the task's
 	// branch after the commit the change starts from, which is why its push was refused (D137).
 	RunMoved RunReason = "moved"
+	// RunReview: the Engineer addresses the requested changes of a review of the task's pull
+	// request (D153).
+	RunReview RunReason = "review"
 )
 
 // Continues reports whether a run for this reason always goes on from an earlier run's commits,

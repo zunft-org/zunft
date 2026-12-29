@@ -7,7 +7,8 @@
 //
 // A task moves forward as its work is handed on: the Engineer's change is checked, QA reviews it,
 // it is pushed and merged. It moves back only when a run is started on it again, and that run says
-// why (enum.RunReason): failed checks, a branch that can't merge, QA's request for changes, an
+// why (enum.RunReason): failed checks, a branch that can't merge, requested changes a review
+// asked for, QA's request for changes, an
 // answer, a decision on dependencies, a person's input, a branch someone else pushed to, or a
 // person who started it again. Such a run makes the trip every change makes, through Implement,
 // Review and Ship.
@@ -118,6 +119,9 @@ type Push struct {
 	Status enum.OutboxStatus
 	// Fix: it goes onto the task's pull request, whose checks failed.
 	Fix bool
+	// ReviewFix: it goes onto the task's pull request, whose requested changes a review asked
+	// for (D153).
+	ReviewFix bool
 	// OpenPull: Zunft pushed the branch and a person opens the pull request, so that they are its
 	// author (D124).
 	OpenPull bool
@@ -196,6 +200,11 @@ func (t Task) atWork() string {
 			return fmt.Sprintf("The Engineer rebases #%d onto %s", pr.Number, pr.BaseBranch)
 		}
 		return "The Engineer rebases the branch"
+	case enum.RunReview:
+		if pr := t.openPull(); pr != nil {
+			return fmt.Sprintf("The Engineer addresses the requested changes on #%d", pr.Number)
+		}
+		return "The Engineer addresses the requested changes"
 	case enum.RunRevision:
 		return "The Engineer makes the changes QA asked for" + t.round()
 	case enum.RunAnswer:
@@ -221,6 +230,11 @@ func (t Task) purpose() string {
 			return fmt.Sprintf(", to rebase #%d onto %s", pr.Number, pr.BaseBranch)
 		}
 		return ", to rebase the branch"
+	case enum.RunReview:
+		if pr := t.openPull(); pr != nil {
+			return fmt.Sprintf(", to address the requested changes on #%d", pr.Number)
+		}
+		return ", to address the requested changes"
 	case enum.RunRevision:
 		return ", to make the changes QA asked for" + t.round()
 	case enum.RunAnswer:
@@ -307,6 +321,9 @@ func (t Task) shipping() Standing {
 	case enum.OutboxPending:
 		if p.Fix {
 			return Standing{StageShip, StateYou, "A fix for failing checks waits for your ack"}
+		}
+		if p.ReviewFix {
+			return Standing{StageShip, StateYou, "A fix for the requested changes waits for your ack"}
 		}
 		return Standing{StageShip, StateYou, "The change waits for your ack"}
 	case enum.OutboxAcked, enum.OutboxRunning:

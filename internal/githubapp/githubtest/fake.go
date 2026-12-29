@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/cgi"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -91,6 +92,8 @@ type Review struct {
 	Body     string
 	CommitID string
 	Comments []ReviewComment
+	// SubmittedAt is when the review was submitted; the latest of a reviewer's reviews stands.
+	SubmittedAt time.Time
 }
 
 type ReviewComment struct {
@@ -228,6 +231,31 @@ func (s *Server) Commit(owner, name, branch, from string, files map[string]strin
 	return sha, nil
 }
 
+// ToolCommit commits files on a branch as a cooperating tool would push them (D153): a GitHub
+// bot when bot is set (its login ends in [bot], as GitHub knows it), else a service account of
+// login, which Zunft counts only when its configuration lists it. Zunft keeps managing its
+// branch over these commits.
+func (s *Server) ToolCommit(owner, name, branch, from string, files map[string]string, message, login string, bot bool) (string, error) {
+	login = strings.TrimSuffix(login, "[bot]")
+	if bot {
+		login += "[bot]"
+	}
+	return s.CommitAs(owner, name, branch, from, files, message, login, login+"@users.noreply.github.com")
+}
+
+// CommitAs commits files on a branch as the given author would push them.
+func (s *Server) CommitAs(owner, name, branch, from string, files map[string]string, message, identity, email string) (string, error) {
+	sha, err := commitFilesAs(s.GitDir(owner, name), branch, from, files, message, []string{
+		"GIT_AUTHOR_NAME=" + identity, "GIT_AUTHOR_EMAIL=" + email,
+		"GIT_COMMITTER_NAME=" + identity, "GIT_COMMITTER_EMAIL=" + email,
+	})
+	if err != nil {
+		return "", err
+	}
+	s.pushed(owner, name, "someone")
+	return sha, nil
+}
+
 // SetPullTemplate commits pull request template files on a repository's default branch, where
 // App.PullTemplate reads them: the keys are candidate paths such as
 // ".github/pull_request_template.md" or "docs/PULL_REQUEST_TEMPLATE.md". An empty file at a
@@ -248,6 +276,13 @@ func (s *Server) SetPullTemplate(owner, name string, files map[string]string) er
 
 // commitFiles writes files into a commit on branch of a bare repository, with plumbing only.
 func commitFiles(dir, branch, from string, files map[string]string, message string) (string, error) {
+	return commitFilesAs(dir, branch, from, files, message, []string{
+		"GIT_AUTHOR_NAME=Someone", "GIT_AUTHOR_EMAIL=someone@example.com",
+		"GIT_COMMITTER_NAME=Someone", "GIT_COMMITTER_EMAIL=someone@example.com",
+	})
+}
+
+func commitFilesAs(dir, branch, from string, files map[string]string, message string, author []string) (string, error) {
 	parent, _ := git(dir, "", "rev-parse", "--verify", "--quiet", "refs/heads/"+branch)
 	if parent == "" && from != "" {
 		p, err := git(dir, "", "rev-parse", "--verify", from)
@@ -286,10 +321,7 @@ func commitFiles(dir, branch, from string, files map[string]string, message stri
 	if parent != "" {
 		args = append(args, "-p", parent)
 	}
-	sha, err := gitEnv(dir, []string{
-		"GIT_AUTHOR_NAME=Someone", "GIT_AUTHOR_EMAIL=someone@example.com",
-		"GIT_COMMITTER_NAME=Someone", "GIT_COMMITTER_EMAIL=someone@example.com",
-	}, "", args...)
+	sha, err := gitEnv(dir, author, "", args...)
 	if err != nil {
 		return "", err
 	}
@@ -424,6 +456,12 @@ func (s *Server) SetPull(owner, name string, number int, action string) error {
 
 // Review submits a review by a person: APPROVED, CHANGES_REQUESTED or COMMENTED.
 func (s *Server) Review(owner, name string, number int, user, state, body string) error {
+	return s.ReviewWithComments(owner, name, number, user, state, body, nil)
+}
+
+// ReviewWithComments submits a review by a person with comments on lines of the diff, like
+// Review, for reviews that ask for changes on specific lines (D153).
+func (s *Server) ReviewWithComments(owner, name string, number int, user, state, body string, comments []ReviewComment) error {
 	s.mu.Lock()
 	r := s.repos[key(owner, name)]
 	if r == nil || number < 1 || number > len(r.Pulls) {
@@ -431,7 +469,7 @@ func (s *Server) Review(owner, name string, number int, user, state, body string
 		return errors.New("no such pull request")
 	}
 	p := r.Pulls[number-1]
-	rv := &Review{ID: s.id(), User: user, State: state, Body: body, CommitID: p.HeadSHA}
+	rv := &Review{ID: s.id(), User: user, State: state, Body: body, CommitID: p.HeadSHA, Comments: comments, SubmittedAt: time.Now()}
 	p.Reviews = append(p.Reviews, rv)
 	ev := &github.PullRequestReviewEvent{
 		Action: new("submitted"), Review: reviewJSON(rv), PullRequest: s.pullJSON(r, p),
@@ -646,7 +684,7 @@ func (s *Server) pullJSON(r *Repo, p *Pull) *github.PullRequest {
 		Draft: new(p.Draft), Merged: new(p.Merged), User: user2(p.User),
 		HTMLURL:   new(fmt.Sprintf("%s/%s/%s/pull/%d", s.BaseURL, r.Owner, r.Name, p.Number)),
 		Head:      &github.PullRequestBranch{Ref: new(p.Head), SHA: new(p.HeadSHA), Repo: head},
-		Base:      &github.PullRequestBranch{Ref: new(p.Base), Repo: s.repoJSON(r)},
+		Base:      &github.PullRequestBranch{Ref: new(p.Base), SHA: new(s.head(r.Owner, r.Name, p.Base)), Repo: s.repoJSON(r)},
 		CreatedAt: &github.Timestamp{Time: p.CreatedAt},
 	}
 }
@@ -661,7 +699,7 @@ func (s *Server) pullEvent(r *Repo, p *Pull, action, by string) *github.PullRequ
 func reviewJSON(rv *Review) *github.PullRequestReview {
 	return &github.PullRequestReview{
 		ID: new(rv.ID), User: user2(rv.User), State: new(rv.State), Body: new(rv.Body),
-		CommitID: new(rv.CommitID),
+		CommitID: new(rv.CommitID), SubmittedAt: &github.Timestamp{Time: rv.SubmittedAt},
 	}
 }
 
@@ -702,6 +740,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/v3/repos/{owner}/{repo}/pulls/{number}", s.getPull)
 	m.HandleFunc("GET /api/v3/repos/{owner}/{repo}/pulls/{number}/files", s.pullFiles)
 	m.HandleFunc("GET /api/v3/repos/{owner}/{repo}/pulls/{number}/reviews", s.listReviews)
+	m.HandleFunc("GET /api/v3/repos/{owner}/{repo}/pulls/{number}/reviews/{review_id}/comments", s.listReviewComments)
 	m.HandleFunc("POST /api/v3/repos/{owner}/{repo}/pulls/{number}/reviews", s.createReview)
 	m.HandleFunc("PUT /api/v3/repos/{owner}/{repo}/pulls/{number}/reviews/{id}", s.updateReview)
 	m.HandleFunc("POST /api/v3/repos/{owner}/{repo}/issues/{number}/comments", s.createComment)
@@ -709,6 +748,8 @@ func (s *Server) routes() {
 	m.HandleFunc("DELETE /api/v3/repos/{owner}/{repo}/issues/comments/{id}", s.deleteComment)
 	m.HandleFunc("GET /api/v3/repos/{owner}/{repo}/commits/{ref}/check-runs", s.checkRuns)
 	m.HandleFunc("GET /api/v3/repos/{owner}/{repo}/commits/{ref}/status", s.combinedStatus)
+	m.HandleFunc("GET /api/v3/repos/{owner}/{repo}/commits", s.listCommits)
+	m.HandleFunc("GET /api/v3/repos/{owner}/{repo}/compare/{basehead...}", s.compareCommits)
 	m.HandleFunc("GET /api/v3/repos/{owner}/{repo}/contents/{path...}", s.contents)
 	m.HandleFunc("GET /api/v3/repos/{owner}/{repo}/actions/jobs/{id}/logs", s.jobLogs)
 	m.HandleFunc("GET /_fake/logs/{id}", s.rawLog)
@@ -1051,6 +1092,75 @@ func (s *Server) pullFiles(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+// listCommits serves GET /repos/{owner}/{repo}/commits?sha={branch}: a branch's commits, newest
+// first, each with its author as GitHub would show it (D153). A raw author email containing
+// [bot] maps to a bot's login; any other email maps to a user's login of the same name, so the
+// fake's person (someone@example.com) and Zunft's own git identity look as they would on GitHub.
+func (s *Server) listCommits(w http.ResponseWriter, r *http.Request) {
+	repo := s.repoFor(w, r, false)
+	if repo == nil {
+		return
+	}
+	ref := r.URL.Query().Get("sha")
+	if ref == "" {
+		ref = repo.DefaultBranch
+	}
+	raw, err := gitRaw(s.GitDir(repo.Owner, repo.Name), "log", "--format=%H%x00%an%x00%ae", ref)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	var out []*github.RepositoryCommit
+	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+		if line == "" {
+			continue
+		}
+		parts := strings.SplitN(line, "\x00", 3)
+		sha, name, email := parts[0], parts[1], parts[2]
+		login, typ := email, "User"
+		if i := strings.Index(login, "@"); i >= 0 {
+			login = login[:i]
+		}
+		if strings.Contains(email, "[bot]") {
+			typ = "Bot"
+		}
+		out = append(out, &github.RepositoryCommit{
+			SHA: new(sha),
+			Commit: &github.Commit{Author: &github.CommitAuthor{
+				Name: new(name), Email: new(email),
+			}},
+			Author: &github.User{Login: new(login), Type: new(typ)},
+		})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// compareCommits serves GET /repos/{owner}/{repo}/compare/{base}...{head}: the merge base of the
+// two branches, where the head branch's own commits begin (D153).
+func (s *Server) compareCommits(w http.ResponseWriter, r *http.Request) {
+	repo := s.repoFor(w, r, false)
+	if repo == nil {
+		return
+	}
+	base, head, ok := strings.Cut(r.PathValue("basehead"), "...")
+	if !ok {
+		fail(w, http.StatusNotFound, "Not Found")
+		return
+	}
+	if b, err := url.PathUnescape(base); err == nil {
+		base = b
+	}
+	if h, err := url.PathUnescape(head); err == nil {
+		head = h
+	}
+	sha, err := git(s.GitDir(repo.Owner, repo.Name), "", "merge-base", base, head)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"merge_base_commit": map[string]any{"sha": sha}})
+}
+
 func (s *Server) listReviews(w http.ResponseWriter, r *http.Request) {
 	_, p := s.pullFor(w, r, false)
 	if p == nil {
@@ -1063,6 +1173,30 @@ func (s *Server) listReviews(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Unlock()
 	writeJSON(w, http.StatusOK, out)
+}
+
+// listReviewComments is the comments a review made on a pull request's diff, as GitHub's
+// review comments endpoint returns them.
+func (s *Server) listReviewComments(w http.ResponseWriter, r *http.Request) {
+	_, p := s.pullFor(w, r, false)
+	if p == nil {
+		return
+	}
+	rid, _ := strconv.ParseInt(r.PathValue("review_id"), 10, 64)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, rv := range p.Reviews {
+		if rv.ID != rid {
+			continue
+		}
+		out := []*github.PullRequestComment{}
+		for _, c := range rv.Comments {
+			out = append(out, &github.PullRequestComment{Path: new(c.Path), Line: new(c.Line), Body: new(c.Body)})
+		}
+		writeJSON(w, http.StatusOK, out)
+		return
+	}
+	fail(w, http.StatusNotFound, "Not Found")
 }
 
 func (s *Server) createReview(w http.ResponseWriter, r *http.Request) {
@@ -1081,7 +1215,7 @@ func (s *Server) createReview(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusUnprocessableEntity, "event must be COMMENT, APPROVE or REQUEST_CHANGES")
 		return
 	}
-	rv := &Review{User: Bot, State: state, Body: in.GetBody(), CommitID: in.GetCommitID()}
+	rv := &Review{User: Bot, State: state, Body: in.GetBody(), CommitID: in.GetCommitID(), SubmittedAt: time.Now()}
 	repo, _ := s.repoAndPull(r)
 	for _, c := range in.Comments {
 		// Like GitHub: a comment must be on a line of the diff's new side.

@@ -50,6 +50,9 @@ func ticketGates(wi engineer.WorkItem, t pipeline.Task, ob *outbox.Item, p pendi
 		if it.ChecksFix != nil {
 			g.Kind, g.Title = "fix", fmt.Sprintf("Ack a fix for failing checks on #%d", it.ChecksFix.Number)
 		}
+		if it.ReviewFix != nil {
+			g.Kind, g.Title = "fix", fmt.Sprintf("Ack a fix for the requested changes on #%d", it.ReviewFix.Number)
+		}
 		// QA's review before the ack (D102), when it didn't approve.
 		if cs := wi.ChangeSet; cs != nil && cs.QA != nil && cs.QA.Review != nil && cs.ID == derefID(it.ChangeSetID) {
 			switch cs.QA.Review.Verdict {

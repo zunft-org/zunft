@@ -46,14 +46,12 @@
 		</p>
 	{/if}
 	{#if pr.state === 'open' && pr.autoPushes > 0}
-		<!-- Fixes for failing checks and rebases of a branch only Zunft pushed to go without an
-		     ack, a few per pull request (D140). -->
+		<!-- Fixes for failing checks and requested changes, and rebases of a branch only Zunft
+		     pushed to, go without an ack, a few per pull request (D140, D153). -->
 		<p class="text-muted-foreground">
 			Zunft pushed here without an ack {pr.autoPushes}
-			{pr.autoPushes === 1 ? 'time' : 'times'}, of at most 3: fixes for failing checks and rebases.{pr.autoPushes >=
-			3
-				? ' The next push waits for an ack.'
-				: ''}
+			{pr.autoPushes === 1 ? 'time' : 'times'}, of at most 3: fixes for failing checks and requested changes, and rebases.
+			{pr.autoPushes >= 3 ? ' The next push waits for an ack.' : ''}
 		</p>
 	{/if}
 	{#if pr.checks}

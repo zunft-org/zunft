@@ -397,7 +397,8 @@ func (s *Service) queueEngineer(ctx context.Context, tx pgx.Tx, q *dbq.Queries, 
 
 // ticketChange is the commit an Engineer run starts from: its ticket's base; for a follow-up fix
 // of failed checks, the commit that failed (step 5b); for a conflict fix, the default branch's
-// head the branch was merged against and the branch's own head to rebase (D133); for a run that
+// head the branch was merged against and the branch's own head to rebase (D133); for a review
+// that asked for changes, the head the review was made on (D153); for a run that
 // continues a paused task, where the paused change started (D99); for a run on a person's input,
 // the head of the pushed branch, or where the change it goes on from started (D136); for a run
 // that puts a change on top of what someone else pushed, the branch's new head (D137).
@@ -411,6 +412,9 @@ func (s *Service) ticketChange(ctx context.Context, run runs.Run, _ runs.Repo) (
 		return c.BaseSha, c.HeadSha, err
 	case run.Reason == enum.RunChecks:
 		c, err := s.q.CheckForRun(ctx, &run.ID)
+		return c.HeadSha, c.HeadSha, err
+	case run.Reason == enum.RunReview:
+		c, err := s.q.ChangeRequestForRun(ctx, &run.ID)
 		return c.HeadSha, c.HeadSha, err
 	case run.Reason == enum.RunInput:
 		in, err := s.q.InputForRun(ctx, run.ID)
@@ -469,6 +473,18 @@ func (s *Service) briefTicket(ctx context.Context, run runs.Run, repo runs.Repo,
 		}
 		b.Rebase = c.HeadSha
 		b.Vars["Pull"], b.Vars["Conflicts"] = fmt.Sprint(pr.Number), conflictBriefing(c)
+	case run.Reason == enum.RunReview:
+		// A fix for requested changes (D153): on the pull request's branch at the head the
+		// review was made on, with what the review asked.
+		c, err := s.q.ChangeRequestForRun(ctx, &run.ID)
+		if err != nil {
+			return err
+		}
+		pr, err := s.q.GetPullRequest(ctx, c.PullRequestID)
+		if err != nil {
+			return err
+		}
+		b.Vars["Pull"], b.Vars["Review"] = fmt.Sprint(pr.Number), reviewBriefing(c, pr)
 	case run.Reason == enum.RunMoved:
 		// The change couldn't be pushed because someone else pushed to the branch (D137): its
 		// commits are replayed onto the branch's new head, where the run starts.

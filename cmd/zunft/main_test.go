@@ -14,7 +14,8 @@ import (
 func TestEveryAgentSettingIsConfigured(t *testing.T) {
 	got := agentsConfig(config.Config{
 		RunBackend: "docker", RunTokenBudget: 1, GitAuthorName: "Zunft", GitAuthorEmail: "zunft@localhost", AllowLocalRepos: true,
-		LLMModel: "model", RunContextWindow: 2, RunReasoningEffort: "low", RunRoles: []string{runs.RoleQA},
+		GitHubToolLogins: []string{"tool"},
+		LLMModel:         "model", RunContextWindow: 2, RunReasoningEffort: "low", RunRoles: []string{runs.RoleQA},
 		SummaryTokenBudget: 3, SummaryTimeout: 4 * time.Minute, SummaryParallel: 5,
 		AuditTokenBudget: 6, AuditTimeout: 7 * time.Minute, AuditParallel: 8,
 		CompactorTokenBudget: 9, CompactorTimeout: 10 * time.Minute, CompactorParallel: 11,

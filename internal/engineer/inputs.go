@@ -297,9 +297,11 @@ func (s *Service) pushedFrom(ctx context.Context, runID uuid.UUID) (string, enum
 type origin struct {
 	head   string
 	reason enum.RunReason
-	// The record the run was started for: failed checks (D97), or a branch that can't merge (D133).
-	check    *dbq.PullRequestCheck
-	conflict *dbq.PullRequestConflict
+	// The record the run was started for: failed checks (D97), or a branch that can't merge
+	// (D133), or a review that asked for changes (D153).
+	check         *dbq.PullRequestCheck
+	conflict      *dbq.PullRequestConflict
+	changeRequest *dbq.PullRequestChangeRequest
 }
 
 // maxChainWalk is how far one change's chain is looked back for the change it goes on from (the
@@ -316,6 +318,11 @@ func (s *Service) origin(ctx context.Context, runID uuid.UUID) (origin, error) {
 		}
 		if c, err := s.q.ConflictForRun(ctx, &runID); err == nil {
 			return origin{head: c.HeadSha, reason: enum.RunConflict, conflict: &c}, nil
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return origin{}, err
+		}
+		if c, err := s.q.ChangeRequestForRun(ctx, &runID); err == nil {
+			return origin{head: c.HeadSha, reason: enum.RunReview, changeRequest: &c}, nil
 		} else if !errors.Is(err, pgx.ErrNoRows) {
 			return origin{}, err
 		}
@@ -352,6 +359,13 @@ func (s *Service) ChecksFixed(ctx context.Context, runID uuid.UUID) (*dbq.PullRe
 func (s *Service) Rebased(ctx context.Context, runID uuid.UUID) (*dbq.PullRequestConflict, error) {
 	o, err := s.origin(ctx, runID)
 	return o.conflict, err
+}
+
+// RequestsFixed is the record of a pull request's requested changes that the change of a run
+// answers: of the run the review started, or one that continues it. nil for any other.
+func (s *Service) RequestsFixed(ctx context.Context, runID uuid.UUID) (*dbq.PullRequestChangeRequest, error) {
+	o, err := s.origin(ctx, runID)
+	return o.changeRequest, err
 }
 
 // OnlyZunftPushed says whether every commit on a task's pushed branch, which is at head, is

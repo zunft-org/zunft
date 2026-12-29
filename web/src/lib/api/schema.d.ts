@@ -2885,6 +2885,7 @@ export interface components {
 			/** @description Why it was rejected or withdrawn */
 			reason: string;
 			result: string;
+			reviewFix?: components['schemas']['ReviewFix'];
 			reviewId?: string;
 			reviewRequestId?: string;
 			runId: string | null;
@@ -2904,7 +2905,7 @@ export interface components {
 			target: string;
 			/** @description What the ack does */
 			title: string;
-			/** @description Zunft acked it itself: a push that is a fix for failing checks or a rebase of a branch only Zunft pushed to, of the few it pushes on its own (D140); or a review of new commits that replaces the review an engineer acked for the pull request (D146) */
+			/** @description Zunft acked it itself: a push that is a fix for failing checks or requested changes, or a rebase of a branch only Zunft pushed to, of the few it pushes on its own (D140); or a review of new commits that replaces the review an engineer acked for the pull request (D146) */
 			withoutAck: boolean;
 			workItemId: string | null;
 		};
@@ -3412,6 +3413,13 @@ export interface components {
 			 */
 			verdict: 'approve' | 'comment' | 'request_changes';
 		};
+		ReviewFix: {
+			/** Format: int64 */
+			number: number;
+			pullId: string;
+			reviewer: string;
+			url: string;
+		};
 		ReviewInput: {
 			comments?: components['schemas']['Comment'][];
 			missingTests?: string[];
@@ -3467,7 +3475,7 @@ export interface components {
 			id: string;
 			partId: string | null;
 			/**
-			 * @description start: its work from the start, also when started again or retried; checks: the Engineer fixes failed checks of the task's pull request; conflict: it rebases a branch that can't merge; dependencies, answer, revision: it goes on from an earlier run's commits, after a decision on dependencies, an answer to its question, or QA's request for changes; input: it goes on from the task's commits with a person's input; moved: it puts a change on top of what someone else pushed to the task's branch, after its push was refused for that
+			 * @description start: its work from the start, also when started again or retried; checks: the Engineer fixes failed checks of the task's pull request; conflict: it rebases a branch that can't merge; dependencies, answer, revision: it goes on from an earlier run's commits, after a decision on dependencies, an answer to its question, or QA's request for changes; input: it goes on from the task's commits with a person's input; moved: it puts a change on top of what someone else pushed to the task's branch, after its push was refused for that; review: it addresses the requested changes of a review of the task's pull request
 			 * @enum {string}
 			 */
 			reason:
@@ -3478,7 +3486,8 @@ export interface components {
 				| 'answer'
 				| 'revision'
 				| 'input'
-				| 'moved';
+				| 'moved'
+				| 'review';
 			repoId: string;
 			reviewRequestId: string | null;
 			/** @enum {string} */
@@ -3531,7 +3540,7 @@ export interface components {
 			/** @description The other repositories the run may read (D90, D91) */
 			reads?: components['schemas']['ReadRepo'][];
 			/**
-			 * @description start: its work from the start, also when started again or retried; checks: the Engineer fixes failed checks of the task's pull request; conflict: it rebases a branch that can't merge; dependencies, answer, revision: it goes on from an earlier run's commits, after a decision on dependencies, an answer to its question, or QA's request for changes; input: it goes on from the task's commits with a person's input; moved: it puts a change on top of what someone else pushed to the task's branch, after its push was refused for that
+			 * @description start: its work from the start, also when started again or retried; checks: the Engineer fixes failed checks of the task's pull request; conflict: it rebases a branch that can't merge; dependencies, answer, revision: it goes on from an earlier run's commits, after a decision on dependencies, an answer to its question, or QA's request for changes; input: it goes on from the task's commits with a person's input; moved: it puts a change on top of what someone else pushed to the task's branch, after its push was refused for that; review: it addresses the requested changes of a review of the task's pull request
 			 * @enum {string}
 			 */
 			reason:
@@ -3542,7 +3551,8 @@ export interface components {
 				| 'answer'
 				| 'revision'
 				| 'input'
-				| 'moved';
+				| 'moved'
+				| 'review';
 			repo: string;
 			repoId: string;
 			/** @description The run's result, for QA runs that submitted */
@@ -3711,7 +3721,7 @@ export interface components {
 			id: string;
 			partId: string | null;
 			/**
-			 * @description start: its work from the start, also when started again or retried; checks: the Engineer fixes failed checks of the task's pull request; conflict: it rebases a branch that can't merge; dependencies, answer, revision: it goes on from an earlier run's commits, after a decision on dependencies, an answer to its question, or QA's request for changes; input: it goes on from the task's commits with a person's input; moved: it puts a change on top of what someone else pushed to the task's branch, after its push was refused for that
+			 * @description start: its work from the start, also when started again or retried; checks: the Engineer fixes failed checks of the task's pull request; conflict: it rebases a branch that can't merge; dependencies, answer, revision: it goes on from an earlier run's commits, after a decision on dependencies, an answer to its question, or QA's request for changes; input: it goes on from the task's commits with a person's input; moved: it puts a change on top of what someone else pushed to the task's branch, after its push was refused for that; review: it addresses the requested changes of a review of the task's pull request
 			 * @enum {string}
 			 */
 			reason:
@@ -3722,7 +3732,8 @@ export interface components {
 				| 'answer'
 				| 'revision'
 				| 'input'
-				| 'moved';
+				| 'moved'
+				| 'review';
 			repoId: string;
 			reviewRequestId: string | null;
 			/** @enum {string} */

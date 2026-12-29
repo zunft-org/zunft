@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/go-github/v93/github"
 )
@@ -21,6 +22,7 @@ type PullRequest struct {
 	Head    string
 	Base    string
 	HeadSHA string
+	BaseSHA string // where the head branch parts from the base, to bound its own commits
 	State   string // open, closed
 	Merged  bool
 	Draft   bool
@@ -30,7 +32,7 @@ type PullRequest struct {
 func pullFrom(p *github.PullRequest) PullRequest {
 	return PullRequest{
 		Number: p.GetNumber(), URL: p.GetHTMLURL(), Title: p.GetTitle(), Head: p.GetHead().GetRef(), Base: p.GetBase().GetRef(),
-		HeadSHA: p.GetHead().GetSHA(), State: p.GetState(), Merged: p.GetMerged(), Draft: p.GetDraft(), Author: p.GetUser().GetLogin(),
+		HeadSHA: p.GetHead().GetSHA(), BaseSHA: p.GetBase().GetSHA(), State: p.GetState(), Merged: p.GetMerged(), Draft: p.GetDraft(), Author: p.GetUser().GetLogin(),
 	}
 }
 
@@ -97,8 +99,8 @@ func refPath(ref string) string {
 }
 
 // Comment posts a comment on a pull request and returns its id. The outbox calls it after an
-// ack; the checks and conflicts looks call it when they start a fix, to say Zunft saw what's
-// wrong (D97, D133).
+// ack; the checks, conflicts and review looks call it when they start a fix or a rebase, to say
+// Zunft saw what's wrong (D97, D133, D153).
 func (a *App) Comment(ctx context.Context, r Repo, number int, body string) (int64, error) {
 	gh, err := a.Client(ctx, r, true)
 	if err != nil {
@@ -111,9 +113,9 @@ func (a *App) Comment(ctx context.Context, r Repo, number int, body string) (int
 	return c.GetID(), nil
 }
 
-// EditComment rewrites a comment Zunft posted on a pull request: the checks and conflicts looks
-// keep one comment per pull request and update it, so a new failure or a new conflict never adds
-// one (D97, D133).
+// EditComment rewrites a comment Zunft posted on a pull request: the checks, conflicts and review
+// looks keep one comment per pull request and update it, so a new failure, a new conflict or a
+// new review never adds one (D97, D133, D153).
 func (a *App) EditComment(ctx context.Context, r Repo, id int64, body string) error {
 	gh, err := a.Client(ctx, r, true)
 	if err != nil {
@@ -206,6 +208,105 @@ type ReviewComment struct {
 	Path string
 	Line int
 	Body string
+}
+
+// Commit is a commit of a branch as Zunft reads who pushed it (D140, D153): the author as
+// GitHub shows it, and the raw name and email the commit carries.
+type Commit struct {
+	SHA   string // the commit's SHA, to find the pull request's base among them
+	Login string // GitHub's login of the author; "" where the email matches no account
+	Type  string // User or Bot, as GitHub knows the author
+	Name  string // the commit's raw author name
+	Email string // the commit's raw author email
+}
+
+// BranchCommits lists the commits of a branch, newest first, with a read-only token: who pushed
+// onto a Zunft branch since (a cooperating tool, or a person who takes it over).
+func (a *App) BranchCommits(ctx context.Context, r Repo, branch string) ([]Commit, error) {
+	gh, err := a.Client(ctx, r, false)
+	if err != nil {
+		return nil, err
+	}
+	var out []Commit
+	for page := 1; ; page++ {
+		commits, resp, err := gh.Repositories.ListCommits(ctx, r.Owner, r.Name, &github.CommitsListOptions{SHA: branch, ListOptions: github.ListOptions{Page: page, PerPage: 100}})
+		if err != nil {
+			return nil, fmt.Errorf("listing the branch's commits: %w", err)
+		}
+		for _, c := range commits {
+			au := c.GetAuthor()
+			raw := c.GetCommit().GetAuthor()
+			out = append(out, Commit{SHA: c.GetSHA(), Login: au.GetLogin(), Type: au.GetType(), Name: raw.GetName(), Email: raw.GetEmail()})
+		}
+		if resp.NextPage == 0 {
+			return out, nil
+		}
+	}
+}
+
+// MergeBase is the commit a head branch parts from a base branch at: the merge base of the two,
+// where the head branch's own commits begin (D153). The base branch's current head is not it
+// once the branch has moved on.
+func (a *App) MergeBase(ctx context.Context, r Repo, base, head string) (string, error) {
+	gh, err := a.Client(ctx, r, false)
+	if err != nil {
+		return "", err
+	}
+	comp, _, err := gh.Repositories.CompareCommits(ctx, r.Owner, r.Name, base, head, nil)
+	if err != nil {
+		return "", fmt.Errorf("the merge base of %s and %s: %w", base, head, err)
+	}
+	sha := comp.GetMergeBaseCommit().GetSHA()
+	if sha == "" {
+		return "", fmt.Errorf("the merge base of %s and %s is empty", base, head)
+	}
+	return sha, nil
+}
+
+// Review is a review of a pull request on GitHub, as far as Zunft needs it (D153): who reviewed
+// what, with which verdict, and when. The latest of a reviewer's reviews that stands counts.
+type Review struct {
+	User        string
+	State       string // COMMENTED, APPROVED, CHANGES_REQUESTED, DISMISSED
+	CommitID    string
+	SubmittedAt time.Time
+}
+
+// Reviews lists the reviews of a pull request, with a read-only token.
+func (a *App) Reviews(ctx context.Context, r Repo, number int) ([]Review, error) {
+	gh, err := a.Client(ctx, r, false)
+	if err != nil {
+		return nil, err
+	}
+	rvs, _, err := gh.PullRequests.ListReviews(ctx, r.Owner, r.Name, number, &github.ListOptions{PerPage: 100})
+	if err != nil {
+		return nil, fmt.Errorf("listing the reviews: %w", err)
+	}
+	out := make([]Review, 0, len(rvs))
+	for _, rv := range rvs {
+		out = append(out, Review{
+			User: rv.GetUser().GetLogin(), State: rv.GetState(), CommitID: rv.GetCommitID(), SubmittedAt: rv.GetSubmittedAt().Time,
+		})
+	}
+	return out, nil
+}
+
+// ReviewComments lists the comments a review made on lines of a pull request's diff, with a
+// read-only token: the specifics of the changes a reviewer asked for (D153).
+func (a *App) ReviewComments(ctx context.Context, r Repo, number int, reviewID int64) ([]ReviewComment, error) {
+	gh, err := a.Client(ctx, r, false)
+	if err != nil {
+		return nil, err
+	}
+	comments, _, err := gh.PullRequests.ListReviewComments(ctx, r.Owner, r.Name, number, reviewID, &github.ListOptions{PerPage: 100})
+	if err != nil {
+		return nil, fmt.Errorf("listing the review's comments: %w", err)
+	}
+	out := make([]ReviewComment, 0, len(comments))
+	for _, c := range comments {
+		out = append(out, ReviewComment{Path: c.GetPath(), Line: c.GetLine(), Body: c.GetBody()})
+	}
+	return out, nil
 }
 
 // CreateReview posts a review that only comments: it never approves or asks for changes, so

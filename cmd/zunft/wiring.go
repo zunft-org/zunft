@@ -108,6 +108,7 @@ func agentsConfig(cfg config.Config) agents.Config {
 			Backend: cfg.RunBackend, Harness: "opencode", TokenBudget: cfg.RunTokenBudget,
 			GitAuthorName: cfg.GitAuthorName, GitAuthorEmail: cfg.GitAuthorEmail, AllowLocalRepos: cfg.AllowLocalRepos,
 			Model: cfg.LLMModel, ContextWindow: cfg.RunContextWindow, ReasoningEffort: cfg.RunReasoningEffort, Roles: cfg.RunRoles,
+			GitHubToolLogins: cfg.GitHubToolLogins,
 		},
 		Indexer:   indexer.Config{TokenBudget: cfg.SummaryTokenBudget, Timeout: cfg.SummaryTimeout, Parallel: cfg.SummaryParallel},
 		Audit:     audit.Config{TokenBudget: cfg.AuditTokenBudget, Timeout: cfg.AuditTimeout, Parallel: cfg.AuditParallel},

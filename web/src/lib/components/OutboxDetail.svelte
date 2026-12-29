@@ -149,11 +149,13 @@
 			</div>
 		</dl>
 
-		{#if item.findingId || item.checksFix}
+		{#if item.findingId || item.checksFix || item.reviewFix}
 			<Section title="Why">
 				{#snippet note()}
 					{#if item.checksFix}
 						A fix for checks that failed
+					{:else if item.reviewFix}
+						A fix for the requested changes of a review
 					{:else if finding}
 						A finding of the Auditor ·
 						<span class={cn('font-semibold capitalize', severityOf(finding.severity).text)}>
@@ -185,6 +187,20 @@
 						</p>
 					{/if}
 				{/if}
+				{#if item.reviewFix}
+					<p class="max-w-[46rem] text-sm leading-6">
+						A reviewer asked for changes on
+						<a
+							href={item.reviewFix.url}
+							target="_blank"
+							rel="external noopener noreferrer"
+							class="text-primary hover:underline"
+						>
+							pull request #{item.reviewFix.number}
+						</a>.
+						Acking pushes the fix for their requested changes onto the same pull request.
+					</p>
+				{/if}
 				{#if finding}
 					<Prose text={finding.explanation} lines={2} />
 				{/if}
@@ -198,7 +214,7 @@
 			</Section>
 		{/if}
 
-		<Section title="What the Engineer changed" rule={!!(item.findingId || item.checksFix)}>
+		<Section title="What the Engineer changed" rule={!!(item.findingId || item.checksFix || item.reviewFix)}>
 			{#snippet note()}
 				<time datetime={item.createdAt} title={formatDateTime(item.createdAt)}>
 					{timeAgo(item.createdAt)}

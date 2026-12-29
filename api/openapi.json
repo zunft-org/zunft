@@ -3428,6 +3428,9 @@
           "result": {
             "type": "string"
           },
+          "reviewFix": {
+            "$ref": "#/components/schemas/ReviewFix"
+          },
           "reviewId": {
             "type": "string"
           },
@@ -3466,7 +3469,7 @@
             "type": "string"
           },
           "withoutAck": {
-            "description": "Zunft acked it itself: a push that is a fix for failing checks or a rebase of a branch only Zunft pushed to, of the few it pushes on its own (D140); or a review of new commits that replaces the review an engineer acked for the pull request (D146)",
+            "description": "Zunft acked it itself: a push that is a fix for failing checks or requested changes, or a rebase of a branch only Zunft pushed to, of the few it pushes on its own (D140); or a review of new commits that replaces the review an engineer acked for the pull request (D146)",
             "type": "boolean"
           },
           "workItemId": {
@@ -5193,6 +5196,31 @@
         ],
         "type": "object"
       },
+      "ReviewFix": {
+        "additionalProperties": false,
+        "properties": {
+          "number": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "pullId": {
+            "type": "string"
+          },
+          "reviewer": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "pullId",
+          "number",
+          "url",
+          "reviewer"
+        ],
+        "type": "object"
+      },
       "ReviewInput": {
         "additionalProperties": false,
         "properties": {
@@ -5389,7 +5417,7 @@
             ]
           },
           "reason": {
-            "description": "start: its work from the start, also when started again or retried; checks: the Engineer fixes failed checks of the task's pull request; conflict: it rebases a branch that can't merge; dependencies, answer, revision: it goes on from an earlier run's commits, after a decision on dependencies, an answer to its question, or QA's request for changes; input: it goes on from the task's commits with a person's input; moved: it puts a change on top of what someone else pushed to the task's branch, after its push was refused for that",
+            "description": "start: its work from the start, also when started again or retried; checks: the Engineer fixes failed checks of the task's pull request; conflict: it rebases a branch that can't merge; dependencies, answer, revision: it goes on from an earlier run's commits, after a decision on dependencies, an answer to its question, or QA's request for changes; input: it goes on from the task's commits with a person's input; moved: it puts a change on top of what someone else pushed to the task's branch, after its push was refused for that; review: it addresses the requested changes of a review of the task's pull request",
             "enum": [
               "start",
               "checks",
@@ -5398,7 +5426,8 @@
               "answer",
               "revision",
               "input",
-              "moved"
+              "moved",
+              "review"
             ],
             "type": "string"
           },
@@ -5585,7 +5614,7 @@
             "type": "array"
           },
           "reason": {
-            "description": "start: its work from the start, also when started again or retried; checks: the Engineer fixes failed checks of the task's pull request; conflict: it rebases a branch that can't merge; dependencies, answer, revision: it goes on from an earlier run's commits, after a decision on dependencies, an answer to its question, or QA's request for changes; input: it goes on from the task's commits with a person's input; moved: it puts a change on top of what someone else pushed to the task's branch, after its push was refused for that",
+            "description": "start: its work from the start, also when started again or retried; checks: the Engineer fixes failed checks of the task's pull request; conflict: it rebases a branch that can't merge; dependencies, answer, revision: it goes on from an earlier run's commits, after a decision on dependencies, an answer to its question, or QA's request for changes; input: it goes on from the task's commits with a person's input; moved: it puts a change on top of what someone else pushed to the task's branch, after its push was refused for that; review: it addresses the requested changes of a review of the task's pull request",
             "enum": [
               "start",
               "checks",
@@ -5594,7 +5623,8 @@
               "answer",
               "revision",
               "input",
-              "moved"
+              "moved",
+              "review"
             ],
             "type": "string"
           },
@@ -6153,7 +6183,7 @@
             ]
           },
           "reason": {
-            "description": "start: its work from the start, also when started again or retried; checks: the Engineer fixes failed checks of the task's pull request; conflict: it rebases a branch that can't merge; dependencies, answer, revision: it goes on from an earlier run's commits, after a decision on dependencies, an answer to its question, or QA's request for changes; input: it goes on from the task's commits with a person's input; moved: it puts a change on top of what someone else pushed to the task's branch, after its push was refused for that",
+            "description": "start: its work from the start, also when started again or retried; checks: the Engineer fixes failed checks of the task's pull request; conflict: it rebases a branch that can't merge; dependencies, answer, revision: it goes on from an earlier run's commits, after a decision on dependencies, an answer to its question, or QA's request for changes; input: it goes on from the task's commits with a person's input; moved: it puts a change on top of what someone else pushed to the task's branch, after its push was refused for that; review: it addresses the requested changes of a review of the task's pull request",
             "enum": [
               "start",
               "checks",
@@ -6162,7 +6192,8 @@
               "answer",
               "revision",
               "input",
-              "moved"
+              "moved",
+              "review"
             ],
             "type": "string"
           },

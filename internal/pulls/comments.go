@@ -13,17 +13,19 @@ import (
 	"zunft/internal/xtext"
 )
 
-// noticeKind is which of a pull request's two notices a comment belongs to: the one about its
-// failing checks, or the one about a merge conflict (D97, D133). Each pull request keeps one
-// comment of each, edited in place, so a new failure or a new conflict never adds one. What
-// becomes of Zunft's fix or rebase is said there too (D140, D141): that it waits for an ack and
-// why, that it was pushed, with or without an ack, or why it wasn't; a fix in the one about
-// checks, a rebase in the one about conflicts.
+// noticeKind is which of a pull request's notices a comment belongs to: the one about its failing
+// checks, the one about a merge conflict (D97, D133), or the one about requested changes (D153).
+// Each pull request keeps one comment of each, edited in place, so a new failure, a new conflict
+// or a new review never adds one. What becomes of Zunft's fix or rebase is said there too
+// (D140, D141): that it waits for an ack and why, that it was pushed, with or without an ack, or
+// why it wasn't; a fix in the one about checks, a rebase in the one about conflicts, a fix of
+// requested changes in the one about the review.
 type noticeKind int
 
 const (
 	noticeChecks noticeKind = iota
 	noticeConflicts
+	noticeReview
 )
 
 // notice posts or updates a pull request's comment of a kind, with the GitHub App, where it
@@ -43,8 +45,11 @@ func (s *Service) notice(ctx context.Context, pr dbq.PullRequest, kind noticeKin
 	}
 	body += s.waiting(ctx, pr, kind) + s.ownPushes(ctx, pr, kind) + gfm.Small("Zunft keeps this comment current as its work goes on.")
 	id := pr.CheckNoticeCommentID
-	if kind == noticeConflicts {
+	switch kind {
+	case noticeConflicts:
 		id = pr.ConflictNoticeCommentID
+	case noticeReview:
+		id = pr.ChangeRequestNoticeCommentID
 	}
 	repo, err := s.runs.Repo(ctx, pr.RepoID)
 	if err != nil {
@@ -66,10 +71,13 @@ func (s *Service) notice(ctx context.Context, pr dbq.PullRequest, kind noticeKin
 		s.log.Warn("github: a notice on a pull request", "pull", pr.Number, "err", err)
 		return
 	}
-	if kind == noticeChecks {
+	switch kind {
+	case noticeChecks:
 		err = s.q.SetCheckNoticeComment(ctx, dbq.SetCheckNoticeCommentParams{ID: pr.ID, CommentID: nid})
-	} else {
+	case noticeConflicts:
 		err = s.q.SetConflictNoticeComment(ctx, dbq.SetConflictNoticeCommentParams{ID: pr.ID, CommentID: nid})
+	case noticeReview:
+		err = s.q.SetChangeRequestNoticeComment(ctx, dbq.SetChangeRequestNoticeCommentParams{ID: pr.ID, CommentID: nid})
 	}
 	if err != nil {
 		s.log.Warn("github: keep a notice's comment", "pull", pr.Number, "err", err)
@@ -110,6 +118,25 @@ func fixSteps(now int, note string) string { return gfm.Steps(now, note, "Fix", 
 
 // rebaseSteps is the same for a rebase: made, and pushed.
 func rebaseSteps(now int, note string) string { return gfm.Steps(now, note, "Rebase", "Push") }
+
+// reviewSteps is the same for a fix of requested changes: made, and pushed.
+func reviewSteps(now int, note string) string { return gfm.Steps(now, note, "Fix", "Push") }
+
+// reviewNotice is what a pull request's review notice says when the Engineer starts addressing a
+// review that asked for changes (D153).
+func reviewNotice(pr dbq.PullRequest, reviewer string) string {
+	return gfm.Title("🔧", "Zunft is addressing the requested changes") +
+		fmt.Sprintf("%s asked for changes on `%s` at `%s`. Zunft's Engineer is addressing them; a new commit will be pushed here.",
+			reviewer, pr.HeadBranch, xtext.Short(pr.HeadSha, 8)) + reviewSteps(0, "")
+}
+
+// reviewFixedPushed is what the review notice says once the fix for requested changes was pushed.
+func reviewFixedPushed(pr dbq.PullRequest, p outbox.PullPush) string {
+	return gfm.Title("🚀", "Zunft pushed a fix for the requested changes") +
+		fmt.Sprintf("Zunft pushed the fix for %s's requested changes to `%s` as `%s`%s. Please look again when you can.",
+			p.Reviewer, pr.HeadBranch, xtext.Short(p.Head, 8), acked(p)) +
+		quoted(p.Summary) + reviewSteps(2, "")
+}
 
 // checksGreen is what the checks comment is edited to when the failure is gone (D127).
 func checksGreen(pr dbq.PullRequest, sha string) string {
@@ -158,8 +185,11 @@ func (s *Service) pushTold(ctx context.Context, p outbox.PullPush, news outbox.P
 		return
 	}
 	kind := noticeChecks
-	if p.Rebase {
+	switch {
+	case p.Rebase:
 		kind = noticeConflicts
+	case p.Review:
+		kind = noticeReview
 	}
 	s.notice(ctx, pr, kind, pushNews(pr, p, news))
 }
@@ -170,6 +200,8 @@ func pushNews(pr dbq.PullRequest, p outbox.PullPush, news outbox.PushNews) strin
 	what, the := "fix", "the fix for the failing checks "+codeList(p.Checks)
 	if p.Rebase {
 		what, the = "rebase", fmt.Sprintf("the rebase of `%s` onto `%s`", pr.HeadBranch, pr.BaseBranch)
+	} else if p.Review {
+		what, the = "fix", fmt.Sprintf("the fix for %s's requested changes", p.Reviewer)
 	}
 	switch news {
 	case outbox.PushWaits:
@@ -178,10 +210,18 @@ func pushNews(pr dbq.PullRequest, p outbox.PullPush, news outbox.PushNews) strin
 				fmt.Sprintf("The default branch moved, and `%s` can no longer be merged into `%s`.", pr.HeadBranch, pr.BaseBranch) +
 				rebaseSteps(1, " waits for an ack")
 		}
+		if p.Review {
+			return gfm.Title("⏳", "The fix for the requested changes waits for an ack") +
+				fmt.Sprintf("%s asked for changes on `%s`. Zunft's Engineer addressed them; the fix waits for an ack in Zunft before it is pushed.", p.Reviewer, pr.HeadBranch) +
+				reviewSteps(1, " waits for an ack")
+		}
 		return checksFailed(pr, p.Onto, p.Checks) + fixSteps(1, " waits for an ack")
 	case outbox.PushDone:
 		if p.Rebase {
 			return rebasePushed(pr, p)
+		}
+		if p.Review {
+			return reviewFixedPushed(pr, p)
 		}
 		return fixPushed(pr, p)
 	case outbox.PushFailed:
@@ -244,7 +284,7 @@ func (s *Service) waiting(ctx context.Context, pr dbq.PullRequest, kind noticeKi
 		s.log.Warn("github: the push that waits for an ack", "pull", pr.Number, "err", err)
 		return ""
 	}
-	if p == nil || p.Pull != pr.ID || p.Rebase != (kind == noticeConflicts) {
+	if p == nil || p.Pull != pr.ID || p.Rebase != (kind == noticeConflicts) || p.Review != (kind == noticeReview) {
 		return ""
 	}
 	what := "A fix"
@@ -290,18 +330,20 @@ func (s *Service) ownPushes(ctx context.Context, pr dbq.PullRequest, kind notice
 	for i, p := range pushes {
 		nth := fmt.Sprintf("(push %d of at most %d)", i+1, outbox.MaxAutoPushes)
 		switch {
-		case kind == noticeChecks && !p.Rebase:
+		case kind == noticeChecks && !p.Rebase && !p.Review:
 			fmt.Fprintf(&b, "\n- `%s`: a fix for the failing checks %s %s", xtext.Short(p.Head, 8), codeList(p.Checks), nth)
 		case kind == noticeConflicts && p.Rebase:
 			fmt.Fprintf(&b, "\n- `%s`: the branch rebased onto `%s` %s", xtext.Short(p.Head, 8), pr.BaseBranch, nth)
+		case kind == noticeReview && p.Review:
+			fmt.Fprintf(&b, "\n- `%s`: a fix for %s's requested changes %s", xtext.Short(p.Head, 8), p.Reviewer, nth)
 		}
 	}
 	if b.Len() == 0 {
 		return ""
 	}
-	rule := fmt.Sprintf("Zunft makes at most %d such pushes on a pull request, fixes for failing checks and rebases together. After that, a push waits for an engineer's ack in Zunft.", outbox.MaxAutoPushes)
+	rule := fmt.Sprintf("Zunft makes at most %d such pushes on a pull request: fixes for failing checks and requested changes, and rebases. After that, a push waits for an engineer's ack in Zunft.", outbox.MaxAutoPushes)
 	if int(pr.AutoPushes) >= outbox.MaxAutoPushes {
-		rule = fmt.Sprintf("Zunft has made its %d such pushes on this pull request, fixes for failing checks and rebases together. The next push waits for an engineer's ack in Zunft.", outbox.MaxAutoPushes)
+		rule = fmt.Sprintf("Zunft has made its %d such pushes on this pull request: fixes for failing checks and requested changes, and rebases. The next push waits for an engineer's ack in Zunft.", outbox.MaxAutoPushes)
 	}
 	return "\n\n---\n**Pushed by Zunft without an engineer's ack:**" + b.String() + gfm.Small(rule)
 }

@@ -367,3 +367,49 @@ func TestLogTail(t *testing.T) {
 		t.Errorf("tail: %q", got)
 	}
 }
+
+// BranchCommits and MergeBase read who pushed a branch and where it parts from its base, so Zunft
+// counts a cooperating tool's commits as its own and a person's as taking the branch over (D153).
+func TestBranchCommitsAndMergeBase(t *testing.T) {
+	gh, app := fake(t)
+	ctx := context.Background()
+	r := githubapp.Repo{Owner: "example-org", Name: "payments-api"}
+	if _, err := gh.Commit("example-org", "payments-api", "main", "", map[string]string{"a.go": "x\n"}, "Move"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gh.CommitAs("example-org", "payments-api", "zunft/task-1", "main", map[string]string{"b.go": "x\n"}, "the change", "Zunft", "zunft@localhost"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gh.ToolCommit("example-org", "payments-api", "zunft/task-1", "", map[string]string{"c.lock": "x\n"}, "sync", "artifactsync", true); err != nil {
+		t.Fatal(err)
+	}
+	// The base branch moves on after the branch was made: the merge base is still where the
+	// branch parts from it.
+	moved, err := gh.Commit("example-org", "payments-api", "main", "", map[string]string{"d.go": "x\n"}, "Later")
+	if err != nil {
+		t.Fatal(err)
+	}
+	commits, err := app.BranchCommits(ctx, r, "zunft/task-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Newest first, the branch's own commits and then the base's history: [0] the tool's, [1]
+	// the change, [2] where the branch parts from (the fork), [3] the base's earlier history.
+	if len(commits) != 4 {
+		t.Fatalf("branch commits: %+v", commits)
+	}
+	if c := commits[0]; c.Login != "artifactsync[bot]" || c.Type != "Bot" || c.Email != "artifactsync[bot]@users.noreply.github.com" {
+		t.Errorf("the tool's commit: %+v", c)
+	}
+	if c := commits[1]; c.Login != "zunft" || c.Type != "User" || c.Name != "Zunft" || c.Email != "zunft@localhost" {
+		t.Errorf("Zunft's commit: %+v", c)
+	}
+	base, err := app.MergeBase(ctx, r, "main", "zunft/task-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The commit the branch parts from — not the moved main head, not a branch's own commit.
+	if base == "" || base == moved || base != commits[2].SHA {
+		t.Errorf("merge base %s: want the commit the branch parts from, %s", base, commits[2].SHA)
+	}
+}

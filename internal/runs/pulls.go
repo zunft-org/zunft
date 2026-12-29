@@ -27,7 +27,8 @@ type PullRequest struct {
 	UpdatedAt  time.Time      `json:"updatedAt"`
 	// ApprovedBy is the GitHub login of a person whose approval stands, as the webhooks tell.
 	// AutoPushes is how many times Zunft pushed onto it without an ack: fixes for its failing
-	// checks and rebases of its branch, of the few it makes on its own (D140).
+	// checks and requested changes, and rebases of its branch, of the few it makes on its own
+	// (D140).
 	ApprovedBy string `json:"approvedBy"`
 	AutoPushes int    `json:"autoPushes" doc:"How many pushes Zunft made onto the pull request without an ack, of at most 3 (D140)"`
 	// Checks is what CI said last, for Zunft's own pull requests.

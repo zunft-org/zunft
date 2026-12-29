@@ -146,6 +146,13 @@ type Config struct {
 	// Author and committer of the commits runs make; in production, the GitHub App's bot.
 	GitAuthorName  string `env:"GIT_AUTHOR_NAME" envDefault:"Zunft"`
 	GitAuthorEmail string `env:"GIT_AUTHOR_EMAIL" envDefault:"zunft@localhost"`
+	// GitHubToolLogins are the identities of Zunft's cooperating tools, beyond GitHub's own bot
+	// convention (author type Bot, or a login ending in [bot]): tools like artifactsync or a
+	// fork rebaser push to the zunft/ branch after Zunft's pull request is open, and Zunft keeps
+	// managing the branch over their commits. Each entry is matched against a commit's author
+	// login, email or name. A commit by anyone else hands the branch back to them: the checks
+	// fix and the rebase leave it.
+	GitHubToolLogins []string `env:"GITHUB_TOOL_LOGINS"`
 	// How runs reach Zunft's internal ports: the server's (model proxy, MCP, runner API) and
 	// the worker's (git proxy). Empty RunGitURL: the same as RunURL.
 	RunURL string `env:"RUN_URL" envDefault:"http://localhost:8071"`

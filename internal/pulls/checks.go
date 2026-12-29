@@ -105,10 +105,10 @@ func (s *Service) checksDone(ctx context.Context, repo *github.Repository, sha s
 // statuses, and records what they say now over what Zunft knew (D127):
 //
 //   - While check runs still run, nothing changes: they end, so Zunft waits for them.
-//   - A check failed: failed, with what failed. On the commit Zunft pushed last, the Engineer
-//     starts a follow-up fix, once per commit; when someone else pushed after Zunft, the failure
-//     is left to them. A check that fails later is added, and a fix that hasn't started yet
-//     learns of it.
+//   - A check failed: failed, with what failed. On a head Zunft itself or one of its cooperating
+//     tools pushed (D153), the Engineer starts a follow-up fix, once per commit; a person's
+//     commit that took the branch over leaves the failure to them. A check that fails later is
+//     added, and a fix that hasn't started yet learns of it.
 //   - Nothing failed: pending while commit statuses haven't reported, which are named, else
 //     passed. Nothing waits for a pending status: one can stay so for as long as it waits for
 //     people. A fix for a failure that is gone is stopped if its run hasn't ended.
@@ -208,11 +208,14 @@ func (s *Service) Checks(ctx context.Context, pullID uuid.UUID, sha string) erro
 	if now.Status != enum.CheckFailed || now.RunID != nil || now.Note != "" {
 		return nil
 	}
-	last, err := s.q.LastPushedHead(ctx, pr.WorkItemID)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+	// The head is Zunft's own or one of its cooperating tools': a person committing to the branch
+	// takes it over, and the failure is theirs (D153). Tools like artifactsync push to the branch
+	// after Zunft, and Zunft keeps fixing over their commits.
+	commits, err := s.app.BranchCommits(ctx, r, pr.HeadBranch)
+	if err != nil {
 		return err
 	}
-	if last != sha {
+	if len(commits) == 0 || !s.engineer.IsOwnCommit(commits[0]) {
 		return s.engineer.NoteChecks(ctx, now.ID, "Someone else pushed to the branch after Zunft, so the Engineer leaves the failure to them.")
 	}
 	run, why, err := s.engineer.StartChecksFix(ctx, now.ID)

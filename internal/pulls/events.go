@@ -218,7 +218,8 @@ func (s *Service) pullRequest(ctx context.Context, e *github.PullRequestEvent) (
 }
 
 // review keeps track of people's approvals, which the task's pull request shows. An approval no
-// longer decides whether a fix goes without an ack (D140).
+// longer decides whether a fix goes without an ack (D140). A review that asks for changes on one
+// of Zunft's own pull requests sends the Engineer to address them (D153).
 func (s *Service) review(ctx context.Context, e *github.PullRequestReviewEvent) (string, error) {
 	repo, err := s.repoFor(ctx, e.GetRepo())
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -236,6 +237,14 @@ func (s *Service) review(ctx context.Context, e *github.PullRequestReviewEvent) 
 	if user.GetType() == "Bot" || strings.HasSuffix(login, "[bot]") {
 		return fmt.Sprintf("#%d: a bot's review", row.Number), nil
 	}
+	// A review that asks for changes: the Engineer addresses it on the reviewed head, where the
+	// pull request carries a task's change. A person's pull request answers its author.
+	requested := ""
+	if e.GetAction() == "submitted" && state == "changes_requested" {
+		if requested, err = s.changeRequested(ctx, repo, row, e, login); err != nil {
+			return "", err
+		}
+	}
 	approved := e.GetAction() == "submitted" && state == "approved"
 	gone := e.GetAction() == "dismissed" || state == "changes_requested"
 	if !approved && !gone {
@@ -248,10 +257,101 @@ func (s *Service) review(ctx context.Context, e *github.PullRequestReviewEvent) 
 	if err := s.q.SetPullRequestApproval(ctx, dbq.SetPullRequestApprovalParams{RepoID: repo.ID, Number: row.Number, ApprovedBy: by, Login: login}); err != nil {
 		return "", err
 	}
+	// An approval of the new head answers the requested changes: the note Zunft kept on the
+	// pull request is taken away, and the review says where things stand. An approval of an
+	// older commit answers nothing: it isn't the head the fix was made for (D153).
+	if approved {
+		if commit := e.GetReview().GetCommitID(); commit == "" || commit == row.HeadSha {
+			if err := s.clearReviewNotice(ctx, row); err != nil {
+				return "", err
+			}
+		}
+	}
+	if requested != "" {
+		return requested, nil
+	}
 	if !approved {
 		return fmt.Sprintf("#%d: %s's approval went", row.Number, login), nil
 	}
 	return fmt.Sprintf("#%d approved by %s", row.Number, login), nil
+}
+
+// changeRequested starts the Engineer on a review that asks for changes (D153): the review body
+// and the comments it made on lines of the diff are recorded for the pull request's head, and a
+// fix starts once per head. "" when nothing followed from the review.
+func (s *Service) changeRequested(ctx context.Context, repo dbq.Repo, pr dbq.PullRequest, e *github.PullRequestReviewEvent, login string) (string, error) {
+	if pr.WorkItemID == nil || pr.State != enum.PullOpen || !strings.HasPrefix(pr.HeadBranch, engineer.BranchPrefix) {
+		return "", nil
+	}
+	// The review was made against an older commit, which isn't the pull request's head any more.
+	if commit := e.GetReview().GetCommitID(); commit != "" && commit != pr.HeadSha {
+		return "", nil
+	}
+	if s.app == nil {
+		return fmt.Sprintf("#%d: %s asked for changes; a GitHub App would send the Engineer to address them", pr.Number, login), nil
+	}
+	comments, err := s.reviewComments(ctx, repo, pr, e.GetReview().GetID())
+	if err != nil {
+		return "", err
+	}
+	raw, err := json.Marshal(comments)
+	if err != nil {
+		return "", err
+	}
+	row, err := s.q.UpsertPullRequestChangeRequest(ctx, dbq.UpsertPullRequestChangeRequestParams{
+		PullRequestID: pr.ID, HeadSha: pr.HeadSha, ReviewID: e.GetReview().GetID(), Reviewer: login,
+		Body: e.GetReview().GetBody(), Comments: raw,
+	})
+	if err != nil {
+		return "", err
+	}
+	run, why, err := s.engineer.StartReviewFix(ctx, row.ID)
+	if err != nil {
+		return "", err
+	}
+	if run != nil {
+		s.notice(ctx, pr, noticeReview, reviewNotice(pr, login))
+		return fmt.Sprintf("#%d: %s asked for changes; the Engineer addresses them", pr.Number, login), nil
+	}
+	if row.RunID != nil {
+		// A fix runs already: the notice, where there is one, says who asked in the end (D153).
+		if pr.ChangeRequestNoticeCommentID != 0 {
+			s.notice(ctx, pr, noticeReview, reviewNotice(pr, login))
+		}
+		return fmt.Sprintf("#%d: %s asked for changes; a fix runs already", pr.Number, login), nil
+	}
+	if why != "" {
+		s.log.Info("github: requested changes, no fix started", "pull", pr.Number, "why", why)
+	}
+	return fmt.Sprintf("#%d: %s asked for changes", pr.Number, login), nil
+}
+
+// reviewComments are the comments a review made on lines of the pull request's diff, on the
+// read-only token. None where the App isn't installed.
+func (s *Service) reviewComments(ctx context.Context, repo dbq.Repo, pr dbq.PullRequest, reviewID int64) ([]githubapp.ReviewComment, error) {
+	r, ok := s.app.Covers(repo.Remote)
+	if !ok {
+		return nil, nil
+	}
+	return s.app.ReviewComments(ctx, r, int(pr.Number), reviewID)
+}
+
+// clearReviewNotice takes the review notice off a pull request: a person's approval answered the
+// requested changes (D153). A notice that is gone already is no error.
+func (s *Service) clearReviewNotice(ctx context.Context, pr dbq.PullRequest) error {
+	if pr.ChangeRequestNoticeCommentID == 0 || s.app == nil {
+		return nil
+	}
+	repo, err := s.runs.Repo(ctx, pr.RepoID)
+	if err != nil {
+		return err
+	}
+	if r, ok := s.app.Covers(repo.Remote); ok {
+		if err := s.app.DeleteComment(ctx, r, pr.ChangeRequestNoticeCommentID); err != nil {
+			return err
+		}
+	}
+	return s.q.SetChangeRequestNoticeComment(ctx, dbq.SetChangeRequestNoticeCommentParams{ID: pr.ID, CommentID: 0})
 }
 
 // record stores a pull request as GitHub describes it. One from a branch Zunft pushed for a task
