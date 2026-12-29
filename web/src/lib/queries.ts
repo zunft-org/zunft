@@ -287,6 +287,14 @@ export const outboxReviewQuery = (id: string) => ({
 		await unwrap(api.GET('/api/outbox/{id}/review', { params: { path: { id } } }))
 });
 
+/** One outbox item by its ID: the push or review a decision shows. A gate's item is asked for by
+ *  ID, not from the capped pending list, so the decision shows however many items wait ahead. */
+export const outboxItemQuery = (id: string) => ({
+	queryKey: ['outbox', id],
+	queryFn: async () => await unwrap(api.GET('/api/outbox/{id}', { params: { path: { id } } })),
+	refetchInterval: 30_000
+});
+
 export const outboxQuery = (status: 'pending' | '' = 'pending') => ({
 	queryKey: ['outbox', status],
 	queryFn: async () =>
