@@ -459,11 +459,11 @@ func TestUnchecked(t *testing.T) {
 	}
 	answer := "See `internal/retry/retry.go:5`, billing-api/internal/retry/retry.go and ./cmd/api/main.go, wired in internal/app/wire.go and other/retry.go (PAY-123, PAY-999, UTF-8). " +
 		"The docs at https://example.com/docs/retry.md say more, and README.md too; config/retry.yaml sets the wait."
-	got := unchecked(answer, shown, []string{"PAY"})
-	if want := "internal/app/wire.go other/retry.go config/retry.yaml PAY-999"; strings.Join(got, " ") != want {
+	got := unchecked(answer, shown)
+	if want := "internal/app/wire.go other/retry.go config/retry.yaml"; strings.Join(got, " ") != want {
 		t.Errorf("unchecked = %v, want %s", got, want)
 	}
-	if got := unchecked("Nothing named here.", shown, nil); len(got) != 0 {
+	if got := unchecked("Nothing named here.", shown); len(got) != 0 {
 		t.Errorf("unchecked = %v", got)
 	}
 }

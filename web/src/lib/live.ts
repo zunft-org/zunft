@@ -70,6 +70,7 @@ export const keysByTable: Record<string, string[][]> = {
 	compactions: [['repo-compaction'], ['runs']],
 	memory_entries: [['memory'], ['approvals-summary']],
 	memory_refusals: [['refusals'], ['approvals-summary']],
+	memory_decisions: [['decisions'], ['memory'], ['refusals'], ['approvals-summary']],
 	dependency_requests: [
 		['dependency-requests'],
 		['repo-dependencies'],
@@ -108,8 +109,6 @@ export const keysByTable: Record<string, string[][]> = {
 	repo_summaries: [['repo-summary'], ['catalog-repos'], ['relations'], ['repo-relations']],
 	repo_audits: [['repo-audit']],
 	sources: [['sources'], ['catalog-repos']],
-	jira_projects: [['jira-projects'], ['internal-names']],
-	jira_issues: [['jira-issues'], ['jira-issue'], ['jira-projects']],
 	blocklist_terms: [['internal-names']],
 	name_kinds: [['internal-names']],
 	audit_log: [['audit']],

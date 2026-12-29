@@ -1,6 +1,6 @@
 ---
-title: Connect repositories and Jira
-description: Add GitHub organisations, GitLab groups and single repositories, set up the GitHub App for pull requests and reviews, and connect Jira Data Center.
+title: Connect repositories
+description: Add GitHub organisations, GitLab groups and single repositories, and set up the GitHub App for pull requests and reviews.
 ---
 
 Zunft reads everything with read-only credentials. The only credential that can write is the GitHub App's, and only the outbox uses it, after an ack.
@@ -79,17 +79,8 @@ The App needs the [ingress](deploy.md#install) to route `/webhooks/github` to Zu
 
 **The App also lists the repositories.** Where the App is installed on a GitHub organisation, Zunft lists that organisation's repositories through the App (D128): add the organisation as a source and leave the token empty. Settings › Sources shows the App — which organisations it's installed on, how many repositories it sees there, and when it last looked — and marks the sources it lists. Install the App with *All repositories* on an organisation so new repositories are discovered on their own; with *Only select repositories*, exactly those are listed. A token is only needed for a GitHub organisation the App isn't installed on.
 
-## Jira Data Center
-
-In **Knowledge → Jira**, connect a project: the server, the project's key and a personal access token of a service account that can browse it. Zunft checks that the token can read the project and search its issues before it stores it, encrypted. Nothing is written to Jira.
-
-- **Polling:** every 5 minutes the worker asks for the issues updated since the newest it has seen, relative to Jira's own clock. Once a day it lists all of them and drops the deleted or moved ones. Jira webhooks aren't needed.
-- **Read issues finished since:** a date, by default a year back. Every issue finished since then is read once by your model, which proposes what's worth keeping as team memory, for engineers to confirm in Work › To confirm. An earlier date reads older issues too.
-
-What Zunft keeps and how agents use it: [Jira](../concepts/knowledge.md#jira). For development, `ZUNFT_FAKE_JIRA=true` (set in `deploy/dev.env`) serves a fake Jira with a made-up project `PAY` at `http://localhost:8071/fake-jira`, any token.
-
 ## Internal names
 
-Zunft refuses web queries that contain internal names. It derives most of them: repositories and their organisations, git hosts, services and registries from the catalog, every user's name, email domains, and connected Jira projects with their components and issue keys.
+Zunft refuses web queries that contain internal names. It derives most of them: repositories and their organisations, git hosts, services and registries from the catalog, every user's name, and email domains.
 
 What it can't derive, add by hand in **Settings → Internal names** before you switch on the web tools: **customers, codenames, internal domains and hostnames** that appear only in configuration. Names made of ordinary words (Ledger, Payments) are judged in context when written as plain words; mark one *distinctive* to refuse it in any spelling. See [What may leave](../concepts/egress.md#web-tools-for-agents).

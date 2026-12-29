@@ -50,7 +50,8 @@
 		     pushed to, go without an ack, a few per pull request (D140, D153). -->
 		<p class="text-muted-foreground">
 			Zunft pushed here without an ack {pr.autoPushes}
-			{pr.autoPushes === 1 ? 'time' : 'times'}, of at most 3: fixes for failing checks and requested changes, and rebases.
+			{pr.autoPushes === 1 ? 'time' : 'times'}, of at most 3: fixes for failing checks and requested
+			changes, and rebases.
 			{pr.autoPushes >= 3 ? ' The next push waits for an ack.' : ''}
 		</p>
 	{/if}

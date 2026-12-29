@@ -28,6 +28,14 @@ sql:
               import: time
               type: Time
               pointer: true
+          - db_type: vector
+            go_type: { import: github.com/pgvector/pgvector-go, type: Vector }
+          - db_type: vector
+            nullable: true
+            go_type:
+              import: github.com/pgvector/pgvector-go
+              type: Vector
+              pointer: true
           # The columns that say where work stands carry their own types (internal/enum).
           - column: runs.status
             go_type: { import: zunft/internal/enum, type: RunStatus }

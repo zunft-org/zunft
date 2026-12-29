@@ -29,8 +29,8 @@ const All = "*"
 type Hub struct {
 	dsn string
 	log *slog.Logger
-	// Gather is how long the hub collects changes before it sends them: a Jira poll or a big
-	// transaction becomes one event.
+	// Gather is how long the hub collects changes before it sends them: a big transaction or a
+	// poll burst becomes one event.
 	Gather time.Duration
 	// Ping keeps idle streams open through proxies.
 	Ping time.Duration

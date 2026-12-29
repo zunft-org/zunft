@@ -5,7 +5,7 @@
 image:
   repository: ghcr.io/zunft-org/zunft
   # Defaults to the chart's appVersion, which exists once that version is tagged (v0.1.0); until
-  # then main or sha-<commit>. Mem0's and the runner's images follow this tag unless set below.
+  # then main or sha-<commit>. The runner's image follows this tag unless set below.
   tag: ""
   pullPolicy: IfNotPresent
 
@@ -36,11 +36,6 @@ llm:
   embeddingModel: ""
   embeddingURL: ""
   embeddingAPIKey: ""
-  # The size of the embedding model's vectors, for Mem0's vector table: it must match what the model
-  # returns (Qwen3-Embedding 0.6B: 1024, jina-embeddings-v2-base-de: 768). Mem0 creates the table
-  # at its first start and never resizes it: after changing this, drop mem0.facts (with its
-  # memories) and restart Mem0.
-  embeddingDims: 1024
   maxConcurrent: 4
   maxConcurrentNight: 8
   night: "22:00-06:00"
@@ -194,8 +189,6 @@ runs:
 #                             not with postgres.cnpg.enabled
 #   ZUNFT_OIDC_CLIENT_SECRET
 #   ZUNFT_LLM_API_KEY         LiteLLM key
-#   ZUNFT_MEM0_TOKEN          between Zunft and Mem0
-#   ZUNFT_LLM_MEM0_TOKEN      Mem0's token for Zunft's model proxy
 #   ZUNFT_BRAVE_API_KEY       optional (D70)
 #   SEARXNG_SECRET            SearXNG's secret key
 #   ZUNFT_SECRET_KEY          encrypts git sources' tokens in the database: 32 random bytes,
@@ -205,7 +198,7 @@ existingSecret: ""
 
 # The database: bring your own Postgres with pgvector (ZUNFT_DATABASE_URL above), or let the chart
 # create a CloudNativePG cluster. The CloudNativePG operator must be installed in the cluster;
-# server, worker, migrations and Mem0 then read the URL from the cluster's app secret, which the
+# server, worker and migrations then read the URL from the cluster's app secret, which the
 # operator writes. The Cluster is kept on helm uninstall, so the data isn't deleted with Zunft.
 postgres:
   cnpg:
@@ -226,8 +219,6 @@ secrets:
   oidcClientSecret: ""
   llmAPIKey: ""
   llmEmbeddingAPIKey: ""
-  mem0Token: ""
-  llmMem0Token: ""
   braveAPIKey: ""
   searxngSecret: ""
   secretKey: ""
@@ -290,23 +281,6 @@ migrations:
     requests: { cpu: 50m, memory: 64Mi }
     limits: { memory: 256Mi }
 
-mem0:
-  image:
-    repository: ghcr.io/zunft-org/zunft-mem0
-    # Default: image.tag.
-    tag: ""
-  # High availability: replicas are spread over nodes where possible, and a disruption budget keeps
-  # one up during drains. Writes are one at a time across replicas (a Postgres advisory lock).
-  replicas: 2
-  # The model thinks while extracting facts; better facts, slower adds.
-  reasoningEffort: medium
-  # The lowest score a hit needs for search to return it (MEM0_SEARCH_THRESHOLD): only what
-  # Mem0 already ranks below it. Zunft decides relevance itself with ZUNFT_MEMORY_MIN_SCORE.
-  searchThreshold: 0.1
-  resources:
-    requests: { cpu: 100m, memory: 256Mi }
-    limits: { memory: 1Gi }
-
 presidio:
   enabled: true
   image:
@@ -351,8 +325,8 @@ ingress:
   #  - secretName: zunft-tls
   #    hosts: [zunft.example.com]
 
-# Ingress rules between Zunft's own pods: Mem0, Presidio and SearXNG take requests only from the
-# server; the internal port only from Mem0.
+# Ingress rules between Zunft's own pods: Presidio and SearXNG take requests only from the
+# server; the internal port only from the worker and agent runs.
 networkPolicy:
   enabled: true
 

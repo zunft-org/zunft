@@ -19,7 +19,7 @@ func TestStoreAndCapacityReport(t *testing.T) {
 	pool := testdb.New(t)
 	store := llm.NewStore(pool, llm.NewMetrics(prometheus.NewRegistry()), slog.Default())
 	reports := llm.NewReports(pool, llm.Settings{Model: "qwen-27b", HardCapDay: 4, HardCapNight: 8})
-	mem0 := llm.Caller{Kind: "service", Name: "mem0", Priority: llm.PriorityMemory}
+	memory := llm.Caller{Kind: "service", Name: "memory", Priority: llm.PriorityMemory}
 
 	// Nothing recorded yet, and no gate: no call has gone through the proxy.
 	c, err := reports.Capacity(t.Context(), time.Now())
@@ -33,15 +33,15 @@ func TestStoreAndCapacityReport(t *testing.T) {
 	now := time.Now()
 	for i, d := range []time.Duration{2 * time.Second, 4 * time.Second, 6 * time.Second} {
 		store.Record(llm.Call{
-			Started: now.Add(-time.Duration(i) * time.Minute), Caller: mem0, Endpoint: "chat", Status: 200,
+			Started: now.Add(-time.Duration(i) * time.Minute), Caller: memory, Endpoint: "chat", Status: 200,
 			QueueWait: time.Duration(i) * time.Second, Duration: d, PromptTokens: ptr(1000), OutputTokens: ptr(60),
 			LimitAtStart: 2,
 		})
 	}
-	store.Record(llm.Call{Started: now, Caller: mem0, Endpoint: "chat", Status: 429, Error: "rate limited", Duration: time.Second, Slow: true, LimitAtStart: 2})
-	store.Record(llm.Call{Started: now, Caller: mem0, Endpoint: "embeddings", Status: 200, Duration: 100 * time.Millisecond, PromptTokens: ptr(20)})
+	store.Record(llm.Call{Started: now, Caller: memory, Endpoint: "chat", Status: 429, Error: "rate limited", Duration: time.Second, Slow: true, LimitAtStart: 2})
+	store.Record(llm.Call{Started: now, Caller: memory, Endpoint: "embeddings", Status: 200, Duration: 100 * time.Millisecond, PromptTokens: ptr(20)})
 	// A call older than a day counts only in the recent list.
-	store.Record(llm.Call{Started: now.Add(-25 * time.Hour), Caller: mem0, Endpoint: "chat", Status: 200, Duration: time.Second})
+	store.Record(llm.Call{Started: now.Add(-25 * time.Hour), Caller: memory, Endpoint: "chat", Status: 200, Duration: time.Second})
 
 	var got llm.Capacity
 	waitUntil(t, func() bool {

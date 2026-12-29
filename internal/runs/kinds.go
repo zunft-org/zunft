@@ -126,8 +126,6 @@ type kindInfo struct {
 	writes bool
 	// reads: the run may read the repositories directly related to its own (D91).
 	reads bool
-	// issues: the briefing carries the Jira issues its task mentions.
-	issues bool
 }
 
 // kinds holds every kind of run. What a kind's runs work on and what their briefings say comes
@@ -150,19 +148,19 @@ var kinds = map[Kind]kindInfo{
 		reminder: `You haven't submitted the check yet. Judge each finding with %[1]sjudge_finding if you haven't, then call the %[1]ssubmit_compaction tool now, once. Its arguments look like this: {"note": "Which repositories you read, and what you couldn't check."}.`,
 	},
 	KindDesign: {
-		role: RoleArchitect, prompt: "architect.md", submit: "submit_design", reads: true, issues: true,
+		role: RoleArchitect, prompt: "architect.md", submit: "submit_design", reads: true,
 		reminder: `You haven't submitted the design yet. Call the %[1]ssubmit_design tool now, once. Its arguments look like this: {"summary": "The problem and what you recommend.", "options": [{"title": "Verify in billing-api", "approach": "What changes where.", "pros": ["…"], "cons": ["…"], "evidence": [{"repo": "billing-api", "path": "internal/webhooks/handler.go", "line": 42, "quote": "func (h *Handler) Receive(", "note": "where webhooks come in"}]}], "recommended": 0, "risks": ["…"], "tickets": [{"title": "Verify webhook signatures", "repo": "billing-api", "description": "What the Engineer changes.", "done": ["Unsigned webhooks get a 401"]}]}.`,
 	},
 	KindReview: {
-		role: RoleQA, prompt: "qa.md", submit: "submit_review", reads: true, issues: true,
+		role: RoleQA, prompt: "qa.md", submit: "submit_review", reads: true,
 		reminder: qaReminder,
 	},
 	KindChangeReview: {
-		role: RoleQA, prompt: "qa-change.md", submit: "submit_review", reads: true, issues: true,
+		role: RoleQA, prompt: "qa-change.md", submit: "submit_review", reads: true,
 		reminder: qaReminder,
 	},
 	KindTicket: {
-		role: RoleEngineer, prompt: "engineer.md", submit: "submit_result", writes: true, reads: true, issues: true,
+		role: RoleEngineer, prompt: "engineer.md", submit: "submit_result", writes: true, reads: true,
 		reminder: `You haven't submitted your result yet. Commit your change (git add -A && git commit -m "…"), then call the %[1]ssubmit_result tool now, once. Its arguments look like this: {"summary": "What you changed and why, and how you tested it."}. If the ticket is unclear, add "question": "What an engineer should decide." If another repository must change for your change to work, add "elsewhere": [{"repo": "its-name", "change": "What must change there."}]`,
 	},
 }

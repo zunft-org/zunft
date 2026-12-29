@@ -10,7 +10,6 @@
 		{ label: 'Map', href: resolve('/(app)/knowledge'), exact: true },
 		{ label: 'Repositories', href: resolve('/(app)/knowledge/repos') },
 		{ label: 'Team memory', href: resolve('/(app)/knowledge/memory') },
-		{ label: 'Jira', href: resolve('/(app)/knowledge/jira') },
 		{ label: 'Findings', href: resolve('/(app)/knowledge/findings') }
 	];
 	// A repository's page opens with its own band instead.

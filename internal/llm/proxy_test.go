@@ -23,7 +23,7 @@ type calls chan Call
 
 func (c calls) Record(call Call) { c <- call }
 
-const mem0Token = "mem0-secret"
+const workerToken = "worker-secret"
 
 // testLimiter lets every call through and keeps the outcomes it is told.
 // testLimiter grants every call at once, or none when full: then a call waits until its
@@ -52,7 +52,7 @@ func newTestProxy(t *testing.T, upstream string, gate testLimiter) (*httptest.Se
 	p, err := NewProxy(ProxyConfig{
 		Upstream: upstream, APIKey: "zunft-litellm-key", Model: "qwen-27b", EmbeddingModel: "qwen-embed",
 		TargetTTFT: 10 * time.Second, TargetRate: 15,
-	}, gate, ServiceTokens(mem0Token, ""), rec, slog.Default())
+	}, gate, ServiceTokens(workerToken), rec, slog.Default())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +84,7 @@ func TestProxyRefusesUnknownCallers(t *testing.T) {
 		}
 	}
 	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/llm/v1/models", nil)
-	req.Header.Set("Authorization", "Bearer "+mem0Token)
+	req.Header.Set("Authorization", "Bearer "+workerToken)
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -113,7 +113,7 @@ func TestProxyForwardsWithZunftsKeyAndModel(t *testing.T) {
 	defer upstream.Close()
 	srv, rec := newTestProxy(t, upstream.URL+"/v1", testLimiter{})
 
-	res := post(t, srv.URL+"/llm/v1/chat/completions", mem0Token,
+	res := post(t, srv.URL+"/llm/v1/chat/completions", workerToken,
 		`{"model":"gpt-anything","messages":[{"role":"user","content":"hi"}],"temperature":0,"response_format":{"type":"json_object"}}`)
 	b, _ := io.ReadAll(res.Body)
 	if res.StatusCode != http.StatusOK || !strings.Contains(string(b), `"content":"hi"`) {
@@ -126,7 +126,7 @@ func TestProxyForwardsWithZunftsKeyAndModel(t *testing.T) {
 		t.Errorf("upstream body = %v: the model must be Zunft's, the rest unchanged", seen.body)
 	}
 	c := <-rec
-	if c.Caller.Name != "mem0" || c.Status != 200 || c.Stream || *c.PromptTokens != 12 || *c.OutputTokens != 3 || c.Slow {
+	if c.Caller.Name != "indexer" || c.Status != 200 || c.Stream || *c.PromptTokens != 12 || *c.OutputTokens != 3 || c.Slow {
 		t.Errorf("recorded %+v", c)
 	}
 }
@@ -151,7 +151,7 @@ func TestProxyStreamsAndMeasures(t *testing.T) {
 	defer upstream.Close()
 	srv, rec := newTestProxy(t, upstream.URL+"/v1", testLimiter{})
 
-	res := post(t, srv.URL+"/llm/v1/chat/completions", mem0Token, `{"stream":true,"messages":[{"role":"user","content":"hi"}]}`)
+	res := post(t, srv.URL+"/llm/v1/chat/completions", workerToken, `{"stream":true,"messages":[{"role":"user","content":"hi"}]}`)
 	r := bufio.NewReader(res.Body)
 	for {
 		line, err := r.ReadString('\n')
@@ -197,7 +197,7 @@ func TestProxyGivesTheThinkingBackUnderTheServersName(t *testing.T) {
 		{"role":"assistant","content":"","reasoning_content":"List them first.","tool_calls":[{"id":"h1","type":"function","function":{"name":"ls","arguments":"{}"}}]},
 		{"role":"tool","tool_call_id":"h1","content":"a.go"}]}`
 	for range 2 {
-		res := post(t, srv.URL+"/llm/v1/chat/completions", mem0Token, request)
+		res := post(t, srv.URL+"/llm/v1/chat/completions", workerToken, request)
 		_, _ = io.ReadAll(res.Body)
 		<-rec
 	}
@@ -236,7 +236,7 @@ func TestProxyCountsRateLimitsAsSlow(t *testing.T) {
 	gate := testLimiter{samples: make(chan Sample, 1)}
 	srv, rec := newTestProxy(t, upstream.URL+"/v1", gate)
 
-	res := post(t, srv.URL+"/llm/v1/chat/completions", mem0Token, `{"messages":[]}`)
+	res := post(t, srv.URL+"/llm/v1/chat/completions", workerToken, `{"messages":[]}`)
 	if res.StatusCode != http.StatusTooManyRequests {
 		t.Errorf("status = %d, want the model's 429 passed through", res.StatusCode)
 	}
@@ -251,7 +251,7 @@ func TestProxyCountsRateLimitsAsSlow(t *testing.T) {
 
 func TestProxyUnreachableModel(t *testing.T) {
 	srv, rec := newTestProxy(t, "http://127.0.0.1:1/v1", testLimiter{})
-	res := post(t, srv.URL+"/llm/v1/chat/completions", mem0Token, `{"messages":[]}`)
+	res := post(t, srv.URL+"/llm/v1/chat/completions", workerToken, `{"messages":[]}`)
 	if res.StatusCode != http.StatusBadGateway {
 		t.Errorf("status = %d, want 502", res.StatusCode)
 	}
@@ -262,7 +262,7 @@ func TestProxyUnreachableModel(t *testing.T) {
 
 func TestProxyWithoutModel(t *testing.T) {
 	srv, _ := newTestProxy(t, "", testLimiter{})
-	if res := post(t, srv.URL+"/llm/v1/chat/completions", mem0Token, `{}`); res.StatusCode != http.StatusServiceUnavailable {
+	if res := post(t, srv.URL+"/llm/v1/chat/completions", workerToken, `{}`); res.StatusCode != http.StatusServiceUnavailable {
 		t.Errorf("status = %d, want 503", res.StatusCode)
 	}
 }
@@ -271,7 +271,7 @@ func TestFakeModel(t *testing.T) {
 	srv, rec := newTestProxy(t, "fake", testLimiter{})
 
 	// A streamed chat answer, with usage.
-	res := post(t, srv.URL+"/llm/v1/chat/completions", mem0Token, `{"stream":true,"messages":[{"role":"user","content":"hello"}]}`)
+	res := post(t, srv.URL+"/llm/v1/chat/completions", workerToken, `{"stream":true,"messages":[{"role":"user","content":"hello"}]}`)
 	b, _ := io.ReadAll(res.Body)
 	if !strings.Contains(string(b), "Scripted") || !strings.Contains(string(b), "[DONE]") {
 		t.Errorf("stream = %s", b)
@@ -280,30 +280,29 @@ func TestFakeModel(t *testing.T) {
 		t.Errorf("recorded %+v", c)
 	}
 
-	// Mem0's extraction keeps the new messages as one fact. The user prompt carries Zunft's
-	// marker (mem0/app.py), not the upstream prompt wording: the fake keys on the marker.
-	prompt := "## Existing Memories\n[]\n\n## New Messages\nuser: billing-api is never deployed on Fridays\n\n## Observation Date\n2026-12-06\n\n## Custom Instructions\n… Marker: zunft-mem0-extract."
+	// Memory's extraction keeps the new messages as one fact. The user prompt carries Zunft's
+	// marker (internal/memory/extract.go), not the upstream prompt wording: the fake keys on it.
+	prompt := "… zunft-memory-extract. is not a fact.\n\n## New Messages\nbilling-api is never deployed on Fridays"
 	body, _ := json.Marshal(map[string]any{
 		"response_format": map[string]string{"type": "json_object"},
 		"messages": []map[string]string{
-			{"role": "system", "content": "You are a Memory Extractor — a precise processor"},
 			{"role": "user", "content": prompt},
 		},
 	})
-	res = post(t, srv.URL+"/llm/v1/chat/completions", mem0Token, string(body))
+	res = post(t, srv.URL+"/llm/v1/chat/completions", workerToken, string(body))
 	var out struct {
 		Choices []struct {
 			Message struct{ Content string } `json:"message"`
 		} `json:"choices"`
 	}
 	_ = json.NewDecoder(res.Body).Decode(&out)
-	if len(out.Choices) != 1 || out.Choices[0].Message.Content != `{"memory":[{"id":"0","text":"billing-api is never deployed on Fridays"}]}` {
+	if len(out.Choices) != 1 || out.Choices[0].Message.Content != `{"facts":["billing-api is never deployed on Fridays"]}` {
 		t.Errorf("extraction = %+v", out)
 	}
 	<-rec
 
 	// Embeddings: texts that share words are closer than texts that don't.
-	res = post(t, srv.URL+"/llm/v1/embeddings", mem0Token,
+	res = post(t, srv.URL+"/llm/v1/embeddings", workerToken,
 		`{"input":["billing deploys on Fridays","when does billing deploy on Friday","table-driven tests"],"dimensions":64}`)
 	var emb struct {
 		Data []struct{ Embedding []float64 } `json:"data"`
@@ -430,7 +429,7 @@ func TestComplete(t *testing.T) {
 	defer upstream.Close()
 	gate := testLimiter{samples: make(chan Sample, 10)}
 	rec := make(calls, 10)
-	p, err := NewProxy(ProxyConfig{Upstream: upstream.URL + "/v1", Model: "qwen-27b", TargetTTFT: time.Minute, TargetRate: 1}, gate, ServiceTokens(mem0Token, ""), rec, slog.Default())
+	p, err := NewProxy(ProxyConfig{Upstream: upstream.URL + "/v1", Model: "qwen-27b", TargetTTFT: time.Minute, TargetRate: 1}, gate, ServiceTokens(workerToken), rec, slog.Default())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -477,7 +476,7 @@ func TestProxyReleasesWhenTheClientHangsUp(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL+"/llm/v1/chat/completions",
 		strings.NewReader(`{"stream":true,"messages":[{"role":"user","content":"hi"}]}`))
-	req.Header.Set("Authorization", "Bearer "+mem0Token)
+	req.Header.Set("Authorization", "Bearer "+workerToken)
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -512,7 +511,7 @@ func TestProxyRecordsCallersThatGiveUpWaiting(t *testing.T) {
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL+"/llm/v1/chat/completions",
 		strings.NewReader(`{"stream":true,"messages":[{"role":"user","content":"hi"}]}`))
-	req.Header.Set("Authorization", "Bearer "+mem0Token)
+	req.Header.Set("Authorization", "Bearer "+workerToken)
 	if res, err := http.DefaultClient.Do(req); err == nil {
 		res.Body.Close()
 		t.Fatal("the request should time out while it waits")
@@ -550,7 +549,7 @@ func TestNewPromptTokens(t *testing.T) {
 func TestAPersonsCallPassesTheGate(t *testing.T) {
 	gate := testLimiter{samples: make(chan Sample, 10), full: true}
 	rec := make(calls, 10)
-	p, err := NewProxy(ProxyConfig{Upstream: "fake", Model: "qwen-27b", TargetTTFT: time.Minute, TargetRate: 1}, gate, ServiceTokens(mem0Token, ""), rec, slog.Default())
+	p, err := NewProxy(ProxyConfig{Upstream: "fake", Model: "qwen-27b", TargetTTFT: time.Minute, TargetRate: 1}, gate, ServiceTokens(workerToken), rec, slog.Default())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -653,19 +652,19 @@ func TestProxySplitsEmbeddingsToTheirOwnUpstream(t *testing.T) {
 		Upstream: chat.URL, APIKey: "chat-key", Model: "qwen-27b",
 		EmbeddingUpstream: emb.URL, EmbeddingAPIKey: "emb-key", EmbeddingModel: "jina-emb",
 		TargetTTFT: 10 * time.Second, TargetRate: 15,
-	}, testLimiter{samples: make(chan Sample, 2)}, ServiceTokens(mem0Token, ""), rec, slog.Default())
+	}, testLimiter{samples: make(chan Sample, 2)}, ServiceTokens(workerToken), rec, slog.Default())
 	if err != nil {
 		t.Fatal(err)
 	}
 	srv := httptest.NewServer(http.StripPrefix("/llm", p))
 	defer srv.Close()
 
-	res := post(t, srv.URL+"/llm/v1/chat/completions", mem0Token, `{"messages":[{"role":"user","content":"hi"}]}`)
+	res := post(t, srv.URL+"/llm/v1/chat/completions", workerToken, `{"messages":[{"role":"user","content":"hi"}]}`)
 	_ = res.Body.Close()
 	if want := "Bearer chat-key"; chatKey != want {
 		t.Errorf("chat went to %q, upstream saw %q", srv.URL, chatKey)
 	}
-	res = post(t, srv.URL+"/llm/v1/embeddings", mem0Token, `{"input":["hi"]}`)
+	res = post(t, srv.URL+"/llm/v1/embeddings", workerToken, `{"input":["hi"]}`)
 	_ = res.Body.Close()
 	if want := "Bearer emb-key"; embKey != want {
 		t.Errorf("embedding went to %q, upstream saw %q", emb.URL, embKey)

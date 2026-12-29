@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	pgvector_go "github.com/pgvector/pgvector-go"
 	"zunft/internal/enum"
 )
 
@@ -295,56 +296,6 @@ type GithubEvent struct {
 	Note       string
 }
 
-type JiraIssue struct {
-	ID             uuid.UUID
-	ProjectID      uuid.UUID
-	JiraID         string
-	Key            string
-	Type           string
-	Status         string
-	StatusCategory string
-	Resolution     string
-	Priority       string
-	Summary        string
-	Description    string
-	Labels         []string
-	Components     []string
-	EpicKey        string
-	ParentKey      string
-	Assignee       string
-	Reporter       string
-	Links          []byte
-	Comments       []byte
-	CommentsText   string
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
-	ResolvedAt     *time.Time
-	SyncedAt       time.Time
-	LearnedAt      *time.Time
-	LearnError     string
-	Search         interface{}
-	LearnTriedAt   *time.Time
-	LearnedFacts   int32
-}
-
-type JiraProject struct {
-	ID           uuid.UUID
-	Url          string
-	ProjectKey   string
-	Name         string
-	Components   []string
-	Token        []byte
-	TokenHint    string
-	LearnFrom    *time.Time
-	EpicField    string
-	Cursor       *time.Time
-	SyncedAt     *time.Time
-	ReconciledAt *time.Time
-	SyncError    string
-	CreatedBy    *uuid.UUID
-	CreatedAt    time.Time
-}
-
 type LlmBucket struct {
 	ID         int32
 	Tokens     float64
@@ -397,9 +348,20 @@ type LlmSlot struct {
 	SeenAt     time.Time
 }
 
+type MemoryDecision struct {
+	ID        uuid.UUID
+	EntryID   *uuid.UUID
+	Kind      string
+	Summary   string
+	Evidence  string
+	ByName    string
+	CreatedAt time.Time
+	Undone    bool
+	UndoneAt  *time.Time
+}
+
 type MemoryEntry struct {
 	ID             uuid.UUID
-	EngineID       string
 	Content        string
 	Scope          string
 	ScopeRef       string
@@ -418,6 +380,10 @@ type MemoryEntry struct {
 	ReviewedAt     *time.Time
 	ReviewNote     string
 	ExpiresAt      *time.Time
+	Embedding      *pgvector_go.Vector
+	OriginalText   string
+	LastUsedAt     *time.Time
+	Auto           bool
 }
 
 type MemoryRefusal struct {

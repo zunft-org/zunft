@@ -13,7 +13,6 @@ Zunft has not been tested in production. Start with a test cluster, test reposit
 
 - [ ] Read-only tokens for the git servers ([Connect repositories](sources.md#git-servers)). With the GitHub App below, no GitHub token is needed for the organisations it's installed on.
 - [ ] A GitHub App with the permissions in [Accounts](../concepts/security.md#accounts), installed *with all repositories* on the organisations Zunft should work on (it lists them, [sources](sources.md#the-github-app)).
-- [ ] A Jira service account with a personal access token that can browse the projects.
 - [ ] One ingress for the UI, the MCP endpoint and the GitHub webhook path, secured by the team. The internal port (8071) is never routed.
 - [ ] Branch protection on default branches: human review required, the bot can't approve or merge.
 
@@ -27,7 +26,7 @@ Zunft has not been tested in production. Start with a test cluster, test reposit
 
 - [ ] Your gateway has no external models configured.
 - [ ] Your model handles long chains of tool calls in OpenCode.
-- [ ] Mem0's extraction holds up on your own content with your model.
+- [ ] Memory's extraction holds up on your own content with your model.
 
 **Before you switch on the web tools**
 
@@ -42,7 +41,7 @@ One agent at a time, each with an exit criterion whose threshold the team sets.
 
 **1. Guidelines and memory.** Write the team's standards down (`AGENTS.md` in each repository). Connect engineers' OpenCode to Zunft's memory, against your model gateway with telemetry off. *Exit:* engineers use it every day, and memory has entries people confirmed.
 
-**2. Knowledge.** Connect the git servers and Jira. Let the Indexer summarise and map the repositories and the Auditor report findings; record why findings are dismissed. *Exit:* the team finds the findings worth reading: the dismissal rate is below the agreed threshold.
+**2. Knowledge.** Connect the git servers. Let the Indexer summarise and map the repositories and the Auditor report findings; record why findings are dismissed. *Exit:* the team finds the findings worth reading: the dismissal rate is below the agreed threshold.
 
 **3. QA.** Install the GitHub App on one or two pilot repositories. QA drafts reviews of pull requests; an engineer acks before anything is posted. *Exit:* the share of comments kept in acked reviews is above the threshold, and the team wants QA on more repositories.
 

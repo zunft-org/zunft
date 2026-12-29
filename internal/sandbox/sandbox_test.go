@@ -25,7 +25,6 @@ func script(t *testing.T, body string) string {
 
 func TestProcessKeepsZunftsSecretsAway(t *testing.T) {
 	t.Setenv("ZUNFT_LLM_API_KEY", "sk-very-secret")
-	t.Setenv("ZUNFT_MEM0_TOKEN", "mem0-secret")
 	t.Setenv("ZUNFT_OIDC_CLIENT_SECRET", "oidc-secret")
 	out := filepath.Join(t.TempDir(), "env")
 	p := sandbox.Process{Exe: script(t, "env > "+out+"\n"), OpenCode: "opencode"}
@@ -42,7 +41,7 @@ func TestProcessKeepsZunftsSecretsAway(t *testing.T) {
 			t.Errorf("the runner lacks %s", want)
 		}
 	}
-	for _, secret := range []string{"sk-very-secret", "mem0-secret", "oidc-secret"} {
+	for _, secret := range []string{"sk-very-secret", "oidc-secret"} {
 		if strings.Contains(env, secret) {
 			t.Errorf("the runner's environment contains %s", secret)
 		}

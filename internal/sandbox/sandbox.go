@@ -63,7 +63,7 @@ type Process struct {
 func (Process) Name() string { return "process" }
 
 // passEnv are the only variables of Zunft's own environment the runner gets. Everything else
-// (the model key, Mem0's token, the SSO secret, …) stays out of reach of the agent's shell.
+// (the model key, the SSO secret, …) stays out of reach of the agent's shell.
 var passEnv = []string{"PATH", "HOME", "USER", "LANG", "LC_ALL", "TMPDIR", "TERM", "SSL_CERT_FILE", "SSL_CERT_DIR", "GOPATH", "GOMODCACHE", "GOCACHE"}
 
 func (p Process) Run(ctx context.Context, s Spec) (string, error) {

@@ -5,7 +5,7 @@ description: What model Zunft needs, how to connect it in a cluster and on a lap
 
 Zunft brings no model. It uses one you run, through any **OpenAI-compatible endpoint**: LiteLLM, vLLM, Ollama, llama.cpp's server. It needs two models there:
 
-- **a chat model with tool calling,** for agent runs, Mem0's fact extraction and the egress judge;
+- **a chat model with tool calling,** for agent runs, memory's fact extraction and the egress judge;
 - **an embedding model,** for searching memory.
 
 :::danger[Internal models only]
@@ -33,10 +33,9 @@ llm:
   url: https://litellm.example.com/v1
   model: qwen-27b
   embeddingModel: qwen3-embedding
-  embeddingDims: 1024
 ```
 
-`llm.embeddingDims` must be the size of the embedding model's vectors. Mem0 creates its vector table with it on the first start and doesn't resize it; if it was wrong, drop `mem0.facts` and restart Mem0.
+The embedding model's vectors must have **1024 dimensions** — the size of the memory column (`vector(1024)` in Zunft's migration). Qwen3-Embedding 0.6B returns 1024; an embedding model with another size (e.g. 768 for `jina-embeddings-v2-base-de`) needs a Zunft migration to match. Check the model's dimensions before you rely on it, since a mismatch surfaces as a failed write.
 
 Tell runs how large the context window is with `ZUNFT_RUN_CONTEXT_WINDOW` (120000 by default) under `env`. How many model calls Zunft makes at once is capped by `llm.maxConcurrent` (4) by day and `llm.maxConcurrentNight` (8) during `llm.night`, so engineers' own tools keep room; [Model capacity](../concepts/model-proxy.md) explains the adaptive limit below those caps.
 
@@ -59,7 +58,6 @@ ZUNFT_LLM_URL=https://litellm.example.com/v1
 ZUNFT_LLM_API_KEY=…
 ZUNFT_LLM_MODEL=qwen-27b
 ZUNFT_LLM_EMBEDDING_MODEL=qwen3-embedding
-MEM0_EMBEDDING_DIMS=1024
 ```
 
 `make dev-api` logs `model endpoint ready` when it reaches both models, or what's wrong: an endpoint that doesn't answer, or a model it doesn't list.
@@ -68,7 +66,7 @@ MEM0_EMBEDDING_DIMS=1024
 
 ## Ollama on another machine
 
-When the laptop is too small for the model you want, run Ollama on a machine with a GPU and point the development setup at it. Only Zunft's process calls the model: Mem0 and agent runs go through Zunft's model proxy, so the laptop is the only machine that needs to reach Ollama.
+When the laptop is too small for the model you want, run Ollama on a machine with a GPU and point the development setup at it. Only Zunft's process calls the model: memory and agent runs go through Zunft's model proxy, so the laptop is the only machine that needs to reach Ollama.
 
 On the GPU machine, pull the models as above and give Ollama these settings:
 

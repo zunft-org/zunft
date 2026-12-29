@@ -284,7 +284,7 @@ export interface paths {
 		};
 		/**
 		 * One of your chats, with its questions and answers
-		 * @description Each answer says what it rests on: what Zunft looked up for it, what it looked up earlier in the chat, or the model alone. It also lists the files and Jira issues it names that Zunft never showed the model.
+		 * @description Each answer says what it rests on: what Zunft looked up for it, what it looked up earlier in the chat, or the model alone. It also lists the files it names that Zunft never showed the model.
 		 */
 		get: operations['get-chat-thread'];
 		put?: never;
@@ -595,7 +595,7 @@ export interface paths {
 		};
 		/**
 		 * Internal names no outbound query may contain
-		 * @description Names added by hand, and those Zunft derives: repositories, services, Jira projects, people, email domains, hosts. Names made of ordinary words are refused as code writes them; as plain words the judge decides (D79).
+		 * @description Names added by hand, and those Zunft derives: repositories, services, people, email domains, hosts. Names made of ordinary words are refused as code writes them; as plain words the judge decides (D79).
 		 */
 		get: operations['list-internal-names'];
 		put?: never;
@@ -617,7 +617,7 @@ export interface paths {
 		get?: never;
 		/**
 		 * Choose whether an internal name counts as ordinary words or as distinctive
-		 * @description Hosts, email domains, people's names and issue keys are always distinctive.
+		 * @description Hosts, email domains, people's names and image registries are always distinctive.
 		 */
 		put: operations['set-internal-name-kind'];
 		post?: never;
@@ -639,99 +639,6 @@ export interface paths {
 		post?: never;
 		/** Remove an internal name added by hand */
 		delete: operations['delete-internal-name'];
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
-	'/api/jira/issues': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		/** Find Jira issues by their words or key */
-		get: operations['search-jira-issues'];
-		put?: never;
-		post?: never;
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
-	'/api/jira/issues/{key}': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		/** A Jira issue as Zunft keeps it */
-		get: operations['get-jira-issue'];
-		put?: never;
-		post?: never;
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
-	'/api/jira/projects': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		/** Jira projects Zunft reads issues from */
-		get: operations['list-jira-projects'];
-		put?: never;
-		/**
-		 * Connect a Jira project
-		 * @description Zunft checks that the token can read the project and search its issues, then the worker polls it every 5 minutes.
-		 */
-		post: operations['add-jira-project'];
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
-	'/api/jira/projects/{id}': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		get?: never;
-		put?: never;
-		post?: never;
-		/**
-		 * Disconnect a Jira project
-		 * @description Zunft forgets its token and its issues; memory entries learned from them stay.
-		 */
-		delete: operations['remove-jira-project'];
-		options?: never;
-		head?: never;
-		/** Replace a Jira project's token, or change which finished issues are read for knowledge */
-		patch: operations['update-jira-project'];
-		trace?: never;
-	};
-	'/api/jira/projects/{id}/sync': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		get?: never;
-		put?: never;
-		/** Poll a Jira project now */
-		post: operations['sync-jira-project'];
-		delete?: never;
 		options?: never;
 		head?: never;
 		patch?: never;
@@ -769,6 +676,46 @@ export interface paths {
 		 * @description Personal memories are available immediately; shared memories require confirmation.
 		 */
 		post: operations['propose-memory'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/memory/decisions': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Memory's automation feed
+		 * @description What the machine confirmed, renewed or retired on its own, newest first, each with its evidence and a way back.
+		 */
+		get: operations['list-decisions'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/memory/decisions/{id}/undo': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Undo a machine decision
+		 * @description An auto-confirm goes back to review, an auto-retire is restored. The automation stays auditable.
+		 */
+		post: operations['undo-decision'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -1683,7 +1630,7 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** Server version, and whether the worker and the memory engine are running */
+		/** Server version, and whether the worker and memory are ready */
 		get: operations['get-status'];
 		put?: never;
 		post?: never;
@@ -1826,19 +1773,6 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
 	schemas: {
-		AddJiraProjectBodyBody: {
-			/** @description The project's key, e.g. PAY */
-			key: string;
-			/**
-			 * Format: date-time
-			 * @description Read issues finished since then for knowledge worth keeping; omit for none
-			 */
-			learnFrom?: string;
-			/** @description The service account's personal access token; stored encrypted, never shown again */
-			token: string;
-			/** @description The Jira Data Center server, e.g. https://jira.example.com */
-			url: string;
-		};
 		AddSourceBodyBody: {
 			/** @description No repositories whose path matches one of these patterns */
 			excludes?: string[];
@@ -2426,6 +2360,22 @@ export interface components {
 			/** @description The reason, when rejecting; optional for an ack */
 			note?: string;
 		};
+		Decision: {
+			/** @description Who decided: “auto”, or the person who undid it */
+			byName: string;
+			/** Format: date-time */
+			createdAt: string;
+			entry?: components['schemas']['Entry'];
+			entryId?: string;
+			evidence?: string;
+			id: string;
+			/** @enum {string} */
+			kind: 'confirmed' | 'retired' | 'renewed' | 'restored' | 'correction';
+			summary: string;
+			undone: boolean;
+			/** Format: date-time */
+			undoneAt?: string;
+		};
 		DependencyRequest: {
 			/** @description Went through without a person */
 			automatic: boolean;
@@ -2578,18 +2528,28 @@ export interface components {
 			workItemId: string;
 		};
 		Entry: {
+			/** @description The last call on it was the machine's, not a person's */
+			auto: boolean;
 			content: string;
 			/** Format: date-time */
 			createdAt: string;
 			/** Format: date-time */
 			expiresAt?: string;
 			id: string;
+			/**
+			 * Format: date-time
+			 * @description When an agent or tool last used it; using one renews it
+			 */
+			lastUsedAt?: string;
 			/** @description A personal entry of the viewer, or proposed by them */
 			mine: boolean;
+			/** @description What was written, for extracted facts */
+			originalText?: string;
 			proposedBy: components['schemas']['Proposer'];
 			reviewNote?: string;
 			/** Format: date-time */
 			reviewedAt?: string;
+			/** @description Who confirmed it: a person's name, or “auto” */
 			reviewedBy?: string;
 			/** @enum {string} */
 			scope: 'personal' | 'repo' | 'team' | 'global';
@@ -2598,6 +2558,7 @@ export interface components {
 			sharedFrom?: string;
 			/** @description Where it came from, e.g. “MCP (opencode)” */
 			source: string;
+			/** @description The evidence: files, runs, issues that support the fact */
 			sourceLinks: string[];
 			/** @enum {string} */
 			status: 'proposed' | 'confirmed' | 'rejected' | 'expired';
@@ -2788,21 +2749,6 @@ export interface components {
 			kind: 'calls' | 'library' | 'deploys';
 			to: string;
 		};
-		Hit: {
-			key: string;
-			/** Format: date-time */
-			resolved?: string;
-			/** @description Where the words occur in its description or comments */
-			snippet?: string;
-			status: string;
-			/** @enum {string} */
-			statusCategory: 'new' | 'indeterminate' | 'done' | '';
-			summary: string;
-			type: string;
-			/** Format: date-time */
-			updated: string;
-			url: string;
-		};
 		Input: {
 			/** @description Who gave it; empty when that person is gone */
 			by: string;
@@ -2814,50 +2760,6 @@ export interface components {
 			/** @description The run that works on it, or did */
 			runId: string;
 			text: string;
-		};
-		Issue: {
-			assignee?: string;
-			comments: components['schemas']['IssueComment'][];
-			components: string[];
-			/** Format: date-time */
-			created: string;
-			description: string;
-			epic?: string;
-			key: string;
-			labels: string[];
-			/**
-			 * Format: date-time
-			 * @description When Zunft read it for knowledge worth keeping
-			 */
-			learned?: string;
-			links: components['schemas']['IssueLink'][];
-			parent?: string;
-			priority?: string;
-			project: string;
-			reporter?: string;
-			resolution?: string;
-			/** Format: date-time */
-			resolved?: string;
-			status: string;
-			statusCategory: string;
-			summary: string;
-			type: string;
-			/** Format: date-time */
-			updated: string;
-			url: string;
-		};
-		IssueComment: {
-			author: string;
-			body: string;
-			/** Format: date-time */
-			created: string;
-		};
-		IssueLink: {
-			key: string;
-			status: string;
-			summary: string;
-			/** @description How they relate, as the issue reads it: blocks, is blocked by, relates to */
-			type: string;
 		};
 		Item: {
 			/** Format: int64 */
@@ -2934,14 +2836,6 @@ export interface components {
 			status: 'pending' | 'accepted' | 'kept' | 'noted';
 			/** @enum {string} */
 			verdict: 'holds' | 'elsewhere' | 'unsure';
-		};
-		LearnStatus: {
-			/** Format: int64 */
-			finished: number;
-			/** Format: int64 */
-			proposed: number;
-			/** Format: int64 */
-			read: number;
 		};
 		LimitChange: {
 			/** Format: date-time */
@@ -3096,35 +2990,6 @@ export interface components {
 			title: string;
 			/** Format: int64 */
 			tokens: number;
-		};
-		Project: {
-			components: string[];
-			/** Format: date-time */
-			createdAt: string;
-			/**
-			 * Format: int64
-			 * @description Issues in a done status
-			 */
-			done: number;
-			id: string;
-			/** Format: int64 */
-			issues: number;
-			/** @description The project's key, e.g. PAY */
-			key: string;
-			learn: components['schemas']['LearnStatus'];
-			/**
-			 * Format: date-time
-			 * @description Issues finished since then are read for knowledge worth keeping; null: none
-			 */
-			learnFrom: string | null;
-			name: string;
-			syncError: string;
-			/** Format: date-time */
-			syncedAt: string | null;
-			/** @description The token's last characters, to recognise it */
-			tokenHint: string;
-			/** @description The Jira server, e.g. https://jira.example.com */
-			url: string;
 		};
 		ProposeBody: {
 			content: string;
@@ -3760,7 +3625,7 @@ export interface components {
 		Status: {
 			/** Format: int64 */
 			contextWindow: number;
-			memoryEngine: boolean;
+			memoryReady: boolean;
 			version: string;
 			worker: components['schemas']['WorkerStatus'];
 		};
@@ -3888,9 +3753,7 @@ export interface components {
 				| 'email domain'
 				| 'git host'
 				| 'service'
-				| 'image registry'
-				| 'jira'
-				| 'issue key';
+				| 'image registry';
 			text: string;
 		};
 		Thread: {
@@ -3957,16 +3820,6 @@ export interface components {
 			/** Format: int64 */
 			thinkingMs: number;
 			unchecked: string[];
-		};
-		UpdateJiraProjectBodyBody: {
-			/**
-			 * Format: date-time
-			 * @description With setLearnFrom; null: none
-			 */
-			learnFrom?: string | null;
-			setLearnFrom?: boolean;
-			/** @description A new token */
-			token?: string;
 		};
 		UpdateSourceBodyBody: {
 			excludes?: string[];
@@ -5211,228 +5064,6 @@ export interface operations {
 			};
 		};
 	};
-	'search-jira-issues': {
-		parameters: {
-			query?: {
-				/** @description Words, or an issue's key; empty for the newest updated */
-				q?: string;
-				/** @description Only this project */
-				project?: string;
-				limit?: number;
-			};
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description OK */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['Hit'][];
-				};
-			};
-			/** @description Error */
-			default: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['ErrorModel'];
-				};
-			};
-		};
-	};
-	'get-jira-issue': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path: {
-				/** @description e.g. PAY-123 */
-				key: string;
-			};
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description OK */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['Issue'];
-				};
-			};
-			/** @description Error */
-			default: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['ErrorModel'];
-				};
-			};
-		};
-	};
-	'list-jira-projects': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description OK */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['Project'][];
-				};
-			};
-			/** @description Error */
-			default: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['ErrorModel'];
-				};
-			};
-		};
-	};
-	'add-jira-project': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				'application/json': components['schemas']['AddJiraProjectBodyBody'];
-			};
-		};
-		responses: {
-			/** @description OK */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['Project'];
-				};
-			};
-			/** @description Error */
-			default: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['ErrorModel'];
-				};
-			};
-		};
-	};
-	'remove-jira-project': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path: {
-				id: string;
-			};
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description No Content */
-			204: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content?: never;
-			};
-			/** @description Error */
-			default: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['ErrorModel'];
-				};
-			};
-		};
-	};
-	'update-jira-project': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path: {
-				id: string;
-			};
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				'application/json': components['schemas']['UpdateJiraProjectBodyBody'];
-			};
-		};
-		responses: {
-			/** @description OK */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['Project'];
-				};
-			};
-			/** @description Error */
-			default: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['ErrorModel'];
-				};
-			};
-		};
-	};
-	'sync-jira-project': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path: {
-				id: string;
-			};
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description No Content */
-			204: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content?: never;
-			};
-			/** @description Error */
-			default: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/problem+json': components['schemas']['ErrorModel'];
-				};
-			};
-		};
-	};
 	'get-me': {
 		parameters: {
 			query?: never;
@@ -5516,6 +5147,70 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['Entry'][];
+				};
+			};
+			/** @description Error */
+			default: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ErrorModel'];
+				};
+			};
+		};
+	};
+	'list-decisions': {
+		parameters: {
+			query?: {
+				/** @description The feed's filter; empty shows every kind */
+				kind?: 'confirmed' | 'retired' | 'renewed';
+				limit?: number;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description OK */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Decision'][];
+				};
+			};
+			/** @description Error */
+			default: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ErrorModel'];
+				};
+			};
+		};
+	};
+	'undo-decision': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description OK */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Decision'];
 				};
 			};
 			/** @description Error */

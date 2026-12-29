@@ -18,7 +18,6 @@ import (
 	"zunft/internal/githubapp"
 	"zunft/internal/githubapp/githubtest"
 	"zunft/internal/memory"
-	"zunft/internal/memory/memorytest"
 	"zunft/internal/secretbox"
 	"zunft/internal/sources"
 	"zunft/internal/testdb"
@@ -60,7 +59,7 @@ func TestAppSyncRunsAtListing(t *testing.T) {
 	srcSvc := sources.New(pool, sources.Config{
 		Box: box, Queue: srcNoQueue{}, AllowHTTP: true, AppID: app.AppID(), AppURL: gh.BaseURL, App: app,
 	}, slog.Default())
-	mem := memory.New(pool, memorytest.New(), time.Hour, memory.DefaultMinScore, slog.Default())
+	mem := memory.New(pool, time.Hour, time.Hour, 2, memory.DefaultMinScore, slog.Default())
 
 	done := make(chan error, 1)
 	go func() {

@@ -51,7 +51,7 @@ func call(t *testing.T, s *mcp.ClientSession, tool string, args map[string]any) 
 func TestMemoryOverMCP(t *testing.T) {
 	pool := testdb.New(t)
 	c := core.New(pool, slog.Default())
-	mem := memory.New(pool, memorytest.New(), time.Hour, memory.DefaultMinScore, slog.Default())
+	mem := memory.New(pool, time.Hour, time.Hour, 2, memory.DefaultMinScore, slog.Default()).WithModel(memorytest.New().Embed, memorytest.New().Extract)
 	srv := httptest.NewServer(mcpserver.Handler(c, mem, nil, "test", slog.Default()))
 	t.Cleanup(srv.Close)
 
@@ -99,7 +99,7 @@ func TestMemoryOverMCP(t *testing.T) {
 		t.Error("a shared proposal should work")
 	}
 
-	out, isErr = call(t, s, "search_memory", map[string]any{"query": "tests"})
+	out, isErr = call(t, s, "search_memory", map[string]any{"query": "table-driven tests"})
 	entries, _ := out["entries"].([]any)
 	if isErr || len(entries) != 1 {
 		t.Fatalf("search should find the personal entry only (the shared one waits for review): %v", out)
@@ -119,7 +119,7 @@ func TestMemoryOverMCP(t *testing.T) {
 func TestRevokedTokenIsRefused(t *testing.T) {
 	pool := testdb.New(t)
 	c := core.New(pool, slog.Default())
-	mem := memory.New(pool, memorytest.New(), time.Hour, memory.DefaultMinScore, slog.Default())
+	mem := memory.New(pool, time.Hour, time.Hour, 2, memory.DefaultMinScore, slog.Default()).WithModel(memorytest.New().Embed, memorytest.New().Extract)
 	srv := httptest.NewServer(mcpserver.Handler(c, mem, nil, "test", slog.Default()))
 	t.Cleanup(srv.Close)
 

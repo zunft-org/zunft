@@ -119,16 +119,16 @@ func (s *Service) DecideRefusal(ctx context.Context, reviewer core.User, id uuid
 			}
 			if ack && err == nil {
 				if rf.Correction != "" {
-					if err := s.engine.Update(ctx, row.EngineID, rf.Correction); err != nil {
-						return fmt.Errorf("memory engine: %w", err)
+					// The correction replaces the fact: it gets a new embedding, so search
+					// finds it where the new fact sits.
+					vec, err := s.embedOne(ctx, rf.Correction)
+					if err != nil {
+						return fmt.Errorf("memory: re-embed the correction: %w", err)
 					}
-					if _, err := q.UpdateMemoryContent(ctx, dbq.UpdateMemoryContentParams{ID: row.ID, Content: rf.Correction, Scope: row.Scope, ScopeRef: row.ScopeRef}); err != nil {
+					if _, err := q.UpdateMemoryContent(ctx, dbq.UpdateMemoryContentParams{ID: row.ID, Content: rf.Correction, Scope: row.Scope, ScopeRef: row.ScopeRef, Embedding: vec}); err != nil {
 						return err
 					}
 				} else {
-					if err := s.engine.Delete(ctx, row.EngineID); err != nil {
-						s.log.Warn("memory engine: delete refused entry", "id", row.ID, "err", err)
-					}
 					if err := q.DeleteMemory(ctx, row.ID); err != nil {
 						return err
 					}

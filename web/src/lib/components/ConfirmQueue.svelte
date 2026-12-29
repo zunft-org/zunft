@@ -45,9 +45,9 @@
 		| { kind: 'catalog'; item: ServiceFact }
 	);
 
-	// The Indexer proposes memories it learns from Jira; people propose the others.
+	// The Indexer proposes memories it learns from runs; people propose the others.
 	const memoryRole = (m: MemoryEntry) =>
-		/jira|indexer/i.test(`${m.source} ${m.proposedBy.name}`) ? 'indexer' : '';
+		/indexer/i.test(`${m.source} ${m.proposedBy.name}`) ? 'indexer' : '';
 
 	const entries = $derived<Entry[]>(
 		[

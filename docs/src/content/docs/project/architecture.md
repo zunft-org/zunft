@@ -8,7 +8,7 @@ How Zunft is built: processes, packages, integrations, flows and data. This page
 ## Principles
 
 - **One Go binary with several roles:** `serve`, `work`, `run`, `dev`, `migrate`, `openapi`.
-- **Integrations are optional adapters.** The core has its own work items, review requests and change sets. Jira and GitHub are sources and targets for them, not requirements. Zunft is useful with neither.
+- **Integrations are optional adapters.** The core has its own work items, review requests and change sets. GitHub is a source and target for them, not a requirement. Zunft is useful without it.
 - **One runtime for every agent role:** OpenCode, run headless in a sandbox. Zunft supplies the tools over MCP and receives the results through them. There's no second agent framework.
 - **Runs talk only to Zunft:** a run reaches only the Zunft server (API, MCP, model proxy) and the worker (git proxy). That's where limits, permissions and the audit log are enforced.
 - **Everything runs on a laptop:** Docker Compose for the services, fakes for the integrations, Docker for sandboxes, and any OpenAI-compatible model or a scripted fake.
@@ -24,11 +24,11 @@ How Zunft is built: processes, packages, integrations, flows and data. This page
           │  Web UI · REST API · MCP · webhooks · model proxy ────┼──► LiteLLM ──► chat and embedding models
           │       │                                               │
           │       ▼                                               │
-          │  PostgreSQL + pgvector ◄──── zunft worker ────────────┼──► Jira, GitHub; planned: Mimir, Loki, Kubernetes API
+          │  PostgreSQL + pgvector ◄──── zunft worker ────────────┼──► GitHub; planned: Mimir, Loki, Kubernetes API
           │  (Zunft data, River,         (River jobs, git proxy,  │
-          │   Mem0 vectors, model gate)   repo cache on a PVC)    │
+          │   memory, model gate)        repo cache on a PVC)     │
           │                                   │                   │
-          │  Mem0 server · Presidio           │ starts run Jobs   │
+          │  Presidio                        │ starts run Jobs   │
           └───────────────────────────────────┼───────────────────┘
                                               │
           ┌── namespace zunft-runs ───────────▼───────────────────┐
@@ -47,10 +47,9 @@ Mimir, Loki, Alertmanager and the Kubernetes API as sources are planned ([the fu
 | `zunft serve` | Deployment, 2+ replicas, stateless | Web UI (embedded SPA), REST API, MCP server, the model endpoint for people's harnesses, the GitHub webhook receiver; on its internal port, the model proxy |
 | `zunft work` | StatefulSet, 2+ replicas, a volume each | River job workers: ingestion, catalog discovery, orchestrator, work organizer, sandbox supervisor, outbox executor, egress checks, sweeps, repo summaries. Runs the read-only git proxy for runs and keeps a repo cache on its PVC, from which it reads code for the server's chat tools. |
 | `zunft run` | One Kubernetes Job per run, in `zunft-runs` | Inside the run pod: fetches the briefing and the repo, configures and starts OpenCode, uploads the results |
-| Mem0 service | Deployment | Memory engine: a small Python service around the pinned `mem0ai` library ([`mem0/`](../../../../../mem0/README.md)). Reachable only from Zunft, with a token; reaches only Postgres and the server's model proxy. |
 | Presidio analyzer | Deployment | Personal-data detection for everything outbound (Python) |
 | SearXNG | Deployment | The web search behind `search_web` (D70) |
-| PostgreSQL + pgvector | The Postgres you already run, or an operator such as CloudNativePG | Zunft data, River queue, Mem0 vectors (in their own schema) |
+| PostgreSQL + pgvector | The Postgres you already run, or an operator such as CloudNativePG | Zunft data, River queue, memory (embeddings and full-text in Zunft's own schema) |
 
 Workers share nothing but Postgres. River spreads jobs over them and elects one to insert periodic jobs. Each worker keeps its own repo cache and fetches a repository when it first needs it; the git proxy forwards to the remotes, so any worker serves any run. A running agent run is watched by one worker under a lease in Postgres (`runs.supervisor`, renewed every 30 s, lapsing after 90 s); a stopping worker hands its runs over at once, and a periodic job lets another worker adopt runs whose lease lapsed. The analysis after a fetch is claimed per head and Zunft version, so each head is analysed once.
 
@@ -88,11 +87,10 @@ Workers share nothing but Postgres. River spreads jobs over them and elects one 
 | `internal/fetch` | Dependencies for runs (D99): what fetch sandboxes run, and the results the worker keeps |
 | `internal/repocache`, `internal/gitauth`, `internal/gitx` | The worker's repo cache, credentials for remotes, git helpers |
 | `internal/sources` | Git servers as sources: GitHub organisations, GitLab groups |
-| `internal/jira` | Jira Data Center as a source; `jiratest` is a fake Jira |
 | `internal/catalog`, `internal/relations` | The service catalog; how repositories relate |
 | `internal/findings`, `internal/fixer` | Findings and the judgements on them; automatic fixes |
 | `internal/briefing` | `get_briefing` for laptop tools |
-| `internal/memory` | Memory service on top of Mem0: scopes, review, provenance; `memorytest` is an in-memory engine |
+| `internal/memory` | Memory in Zunft's own Postgres schema: extraction, scopes, review, provenance, the automation feed; `memorytest` is an in-memory engine |
 | `internal/egress`, `internal/codeprint` | The checks for everything outbound, code fingerprints |
 | `internal/web` | The web tools' requests: SearXNG or Brave, Sourcegraph, pages as Markdown |
 | `internal/secretbox` | Encryption of the secrets Zunft keeps in its database |
@@ -105,14 +103,14 @@ The core speaks in its own terms. Each port has a production adapter and a way t
 
 | Port | What the core needs | Production | Without the integration, and in dev |
 |---|---|---|---|
-| **Work items** | Tasks to plan and implement | Created in the UI; from Jira Data Center labels (planned) | Work items created in the Zunft UI; a fake Jira (`ZUNFT_FAKE_JIRA`) |
+| **Work items** | Tasks to plan and implement | Created in the UI | Work items created in the Zunft UI |
 | **Code host** | Repos, review requests, posting reviews, pushing branches | GitHub.com (App, webhooks) | Any git remote, or a local repository in development; review requests created in the UI (repo, base, head); reviews stay in Zunft; change sets are downloaded or pushed to the repository's remote; a fake GitHub (`ZUNFT_FAKE_GITHUB`) |
 | **Metrics and logs** | PromQL, LogQL | Mimir, Loki (planned) | Off |
 | **Alerts** | Alert events | Alertmanager webhook (planned) | Off |
 | **Cluster** | Workloads, rollouts | Kubernetes API (planned) | Off |
 | **Model** | OpenAI-compatible chat and embeddings | LiteLLM | LiteLLM over VPN, a local model, or the scripted fake |
 | **Sandbox** | Isolated workspaces | Kubernetes Jobs | Docker containers, or local processes |
-| **Memory** | Add and search | Mem0 server | Mem0 in Compose; an in-memory fake in unit tests |
+| **Memory** | Add and search | Postgres in Zunft's own schema (pgvector, full-text) | Postgres in Compose; an in-memory fake in unit tests |
 | **Identity** | SSO | Your OIDC provider | Keycloak in Compose |
 
 Configuration switches each adapter on or off. When one is off, its triggers, tools and outbox targets don't appear.
@@ -143,9 +141,9 @@ The tools each kind of run gets are in [MCP tools](../reference/mcp-tools.md); `
 
 ## Model proxy
 
-Every model call from a run, and from Mem0, goes through an OpenAI-compatible endpoint in the server: `/llm/v1` on its internal port, which the ingress never routes to. OpenCode treats it as an ordinary OpenAI-compatible provider: the runner sets its URL as the base URL and the run token as the API key. The proxy forwards each call to LiteLLM with Zunft's own key, which callers never see.
+Every model call from a run, and from memory's extraction and embeddings, goes through an OpenAI-compatible endpoint in the server: `/llm/v1` on its internal port, which the ingress never routes to. OpenCode treats it as an ordinary OpenAI-compatible provider: the runner sets its URL as the base URL and the run token as the API key. The proxy forwards each call to LiteLLM with Zunft's own key, which callers never see.
 
-**One limit across all replicas.** Every server replica runs the proxy, so a run or Mem0 can use any of them. The replicas share one gate in Postgres, so the limit and the hard cap hold for Zunft as a whole (D61):
+**One limit across all replicas.** Every server replica runs the proxy, so a run or memory's extraction can use any of them. The replicas share one gate in Postgres, so the limit and the hard cap hold for Zunft as a whole (D61):
 
 - Each chat call that waits for a slot or holds one is a row in `llm_slots`, with its priority.
 - Slots are handed out under one advisory lock: whichever replica holds it gives free slots to the waiting rows with the highest priority, oldest first, on any replica.
@@ -157,7 +155,7 @@ Every model call from a run, and from Mem0, goes through an OpenAI-compatible en
 This costs a few database round trips per call: milliseconds, against calls that take seconds.
 
 ```
-OpenCode in a run pod, or Mem0
+OpenCode in a run pod, or memory's extraction
    │  POST /llm/v1/chat/completions   (API key = run token or service token)
    ▼
 Zunft model proxy (any server replica)
@@ -173,20 +171,20 @@ Zunft model proxy (any server replica)
 
 | Step | What it does | Why it matters |
 |---|---|---|
-| Identify | Maps the token to a caller and a priority: Mem0's service token; the worker's token, derived from `ZUNFT_SECRET_KEY`, for its own calls such as reading finished Jira issues (lowest priority, as `service/indexer`); and run tokens, refusing calls from runs that have ended or been cancelled. | Cancelling a run in the UI stops its model use at once |
+| Identify | Maps the token to a caller and a priority: run tokens, refusing calls from runs that have ended or been cancelled; and the worker's own calls, derived from `ZUNFT_SECRET_KEY`, for its runs' sweeps (as `service/indexer`). Memory's extraction and embeddings are in-process calls with their own priority, no token. | Cancelling a run in the UI stops its model use at once |
 | Wait | Chat calls queue by priority (below). The adaptive limit decides how many run at once, never above the hard cap. Embeddings don't take a slot: they are short and run on their own model. | Zunft never takes more than its share of Qwen, and urgent work goes first |
 | Budget | Counts each run's tokens from the usage figures and refuses further calls once the run's budget is used up | A looping agent can't burn the GPUs |
 | Normalise | Sets the model name to the configured one, asks for token usage in streamed answers, and puts the thinking in earlier answers under the name the model's server streams it by, once an answer has shown it (D118). Everything else passes through unchanged. | Callers can't pick another model, Zunft always gets exact token counts, and a model working through tool calls reads the thinking that led to them: OpenCode sends it as `reasoning_content`, Ollama reads only `reasoning` |
 | Forward and stream | Passes the answer through as it streams. If the caller hangs up, the call to LiteLLM is cancelled. | Harnesses behave exactly as they would against LiteLLM |
-| Record | Records tokens and timings per call (`llm_calls`, kept 90 days) and feeds errors and slow calls back into the limiter. A caller that gives up while waiting for a slot is recorded too, as an error with its wait. Prompts and answers aren't kept there: Mem0's prompts contain people's personal memory. Run transcripts go into `run_events`. | The capacity page, metrics, and the input the adaptive limit needs |
+| Record | Records tokens and timings per call (`llm_calls`, kept 90 days) and feeds errors and slow calls back into the limiter. A caller that gives up while waiting for a slot is recorded too, as an error with its wait. Prompts and answers aren't kept there: memory's extraction prompts contain people's personal memory. Run transcripts go into `run_events`. | The capacity page, metrics, and the input the adaptive limit needs |
 
-**Priorities**, highest first (`internal/llm/limiter.go`, `rolePriorities` in `cmd/zunft/wiring.go`): alert investigation (planned), Mem0's fact extraction (an engineer's tool waits for it), QA runs and the egress judge, Architect, Engineer and Compactor runs, work organizer jobs (unused), and Indexer and Auditor runs with the worker's own calls.
+**Priorities**, highest first (`internal/llm/limiter.go`, `rolePriorities` in `cmd/zunft/wiring.go`): alert investigation (planned), memory's fact extraction and embeddings (an engineer's tool waits for them), QA runs and the egress judge, Architect, Engineer and Compactor runs, work organizer jobs (unused), and Indexer and Auditor runs with the worker's own calls, memory's sweep included.
 
 **The adaptive limit** uses the AIMD algorithm from go-concurrency-limits; the priority queue around it is Zunft's own, since the library has none. It starts at `ZUNFT_LLM_START_CONCURRENT` (2) when the gate is first set up, and is kept across restarts. It adds one when a call was fast while every slot was busy, and halves when a call fails, is rate limited, or is slow: its first token takes longer than 10 s, or its output comes slower than 15 tokens per second. It never exceeds the hard cap (4 by day, 8 at night). When the cap drops in the morning, the limit drops with it.
 
-**The scripted fake model** (`ZUNFT_LLM_URL=fake`) runs inside the proxy: chat answers from a script, Mem0's extraction input kept as one fact, and embeddings computed from words, so texts that share words are similar. Zunft then works without any model, for UI work and CI; it says nothing about answer quality.
+**The scripted fake model** (`ZUNFT_LLM_URL=fake`) runs inside the proxy: chat answers from a script, memory's extraction input kept as one fact, and embeddings computed from words, so texts that share words are similar. Zunft then works without any model, for UI work and CI; it says nothing about answer quality.
 
-**Why not let runs call LiteLLM directly?** LiteLLM can cap a key's parallel requests and spend, but it knows nothing about runs or priorities. It can't put an alert investigation ahead of a sweep, back off when Qwen slows down, stop a cancelled run, or link a call to a run's transcript. Doing this in Zunft also means runs and Mem0 hold no LiteLLM credentials, OpenCode needs no plugins, and runs need no network destination besides Zunft.
+**Why not let runs call LiteLLM directly?** LiteLLM can cap a key's parallel requests and spend, but it knows nothing about runs or priorities. It can't put an alert investigation ahead of a sweep, back off when Qwen slows down, stop a cancelled run, or link a call to a run's transcript. Doing this in Zunft also means runs and memory hold no LiteLLM credentials, OpenCode needs no plugins, and runs need no network destination besides Zunft.
 
 **What it isn't:** a second gateway. LiteLLM still does the model routing. Engineers' laptops may keep talking to LiteLLM directly, or use the model through Zunft's [model endpoint](#the-model-through-zunft), which calls this proxy. The proxy is a few hundred lines of Go: the standard reverse proxy, the limiter library, token counting and the call records.
 
@@ -206,7 +204,7 @@ A person's harness can use the internal model through Zunft (D116): `/v1/chat/co
 
 **The model's thinking goes back with its answers** (D118), under the name its server streams it by: `reasoning` for Ollama, `reasoning_content` for vLLM and LiteLLM. Zunft's own rounds keep it, and the model proxy renames the thinking a harness sends back under the other name, for every call, agent runs included. A model working through tool calls needs the thinking that led to them: gpt-oss without it writes calls as text and gets tool names wrong. Chat templates drop the thinking of answers before the last question, so it costs nothing once an answer is done.
 
-**The tools** are Go functions with fixed arguments, in `internal/chat/tools.go`: the briefing, memory, repository summaries (listing them all without words), the service catalog, Jira (only while a project is connected), suggesting a case, and the repositories' code. `search_code` without a repository searches all of them, six at a time, a few lines from each. No shell runs, so there is no sandbox. A tool's refusal ("no file `nope.go` in this repository") reaches the model as the tool's result; a tool that breaks tells the model only that the lookup failed.
+**The tools** are Go functions with fixed arguments, in `internal/chat/tools.go`: the briefing, memory, repository summaries (listing them all without words), the service catalog, suggesting a case, and the repositories' code. `search_code` without a repository searches all of them, six at a time, a few lines from each. No shell runs, so there is no sandbox. A tool's refusal ("no file `nope.go` in this repository") reaches the model as the tool's result; a tool that breaks tells the model only that the lookup failed.
 
 **Code** is read from the worker's clones (the repo cache) at the default branch, with `git ls-tree`, `git show` and `git grep` (`internal/coderead`). The clones are the worker's and the loop runs in the server, so the worker serves the three reads on its internal port (`/code/v1/`) and the server asks it at `ZUNFT_RUN_GIT_URL`, with a token both derive from `ZUNFT_SECRET_KEY`. `zunft dev` reads them in process.
 
@@ -327,9 +325,9 @@ The pull request Zunft's change opens is then kept green and mergeable on its ow
 ### Memory
 
 1. OpenCode on a laptop calls `propose_memory` with the engineer's token.
-2. Zunft sends the text to Mem0, which has the model extract facts from it (none, one or several). New text is compared only with facts of the same scope, to avoid duplicates. Text an engineer types into Zunft is stored as written.
-3. Zunft records each fact with scope and provenance. Personal entries are usable right away. Repo, team and global entries wait in Work › To confirm as `proposed`.
-4. Searches go to Mem0, which ranks all facts by meaning and keywords. Zunft then checks each hit against its own table, so an unreviewed or someone else's personal entry never reaches anyone.
+2. What an engineer types is stored as written; text from tools and agents goes through the model's extraction (a call through the model proxy), which turns it into facts (none, one or several). The original text stays next to the extracted facts, so a reviewer can check the extraction. New facts are compared only with facts of the same scope, to avoid duplicates.
+3. Zunft records each fact with scope and provenance. Personal entries are usable right away. Repo, team and global entries wait in Work › To confirm as `proposed` — unless the observation cites at least `ZUNFT_MEMORY_CORROBORATION` (2) distinct sources, which confirms it automatically, recorded in Memory › Automation with its evidence, where it can be undone.
+4. Searches rank hits in Postgres by a blend of meaning and words (`0.7` cosine over the embeddings, `0.3` full-text rank), gated by `ZUNFT_MEMORY_MIN_SCORE`; Zunft checks each hit against its own table, so an unreviewed or someone else's personal entry never reaches anyone.
 
 ### Refusing memories
 
@@ -337,17 +335,17 @@ The pull request Zunft's change opens is then kept green and mergeable on its ow
 
 ## Data
 
-PostgreSQL holds everything except Mem0's internals.
+PostgreSQL holds everything: Zunft's data and, in Zunft's own schema, memory — one fact per row, with its embedding (pgvector), its full-text index, and the text it was extracted from.
 
 | Area | Main tables |
 |---|---|
 | Identity | `users`, `sessions` (scs), `api_tokens`, `worker_heartbeats` |
-| Sources | `sources`, `repos`, `repo_docs`, `jira_projects`, `jira_issues`, `github_events`, `pull_requests`, `pull_request_checks`, `pull_request_change_requests`, `pull_request_conflicts` |
+| Sources | `sources`, `repos`, `repo_docs`, `github_events`, `pull_requests`, `pull_request_checks`, `pull_request_change_requests`, `pull_request_conflicts` |
 | Knowledge | `repo_summaries`, `repo_connections`, `repo_links`, `services`, `service_facts`, `repo_audits`, `findings`, `finding_checks`, `finding_judgements`, `compactions` |
 | Work | `cases`, `work_items` (tasks), `review_splits`, `review_parts`, `review_requests`, `reviews`, `designs`, `design_versions`, `runs`, `run_events` (transcript, tool calls), `run_repos`, `run_web_urls` |
 | Output | `change_sets`, `change_set_bundles`, `change_set_diffs`, `change_set_repos`, `outbox_items`, `dependency_requests`, `dependency_commands` |
 | Model | `llm_calls`, `llm_slots`, `llm_gate`, `llm_limit_changes` |
-| Memory | `memory_entries` (Mem0 ID, scope, status, provenance, expiry), `memory_refusals` |
+| Memory | `memory_entries` (fact, original text, embedding, scope, status, provenance, expiry), `memory_refusals`, `memory_decisions` (the automation feed) |
 | Egress | `blocklist_terms`, `name_kinds`, `code_prints` |
 | Audit | `audit_log`: append-only; the application's database role can't update or delete rows |
 | Queue | River's own tables |
@@ -361,11 +359,10 @@ PostgreSQL holds everything except Mem0's internals.
 - **The API:** every operation but logout needs a session. One middleware refuses a call without one, before its input is read, so a handler can't forget to; a test walks every operation without a session. Domain errors become HTTP problems in one place too (`register` in `internal/api`): a person's mistake is a 422 with its message, never an unexplained 500.
 - **Network policies:**
   - `zunft-runs` may reach only the Zunft server's internal port (model proxy, MCP for runs, runner API), the worker's internal port (git proxy, dependencies) and DNS. Run tokens work nowhere else. Fetch sandboxes (pods labelled `app.kubernetes.io/name=zunft-fetch`, D99) may also reach the internet, but not the cluster's own networks or the cloud's metadata address (`runs.fetch.egressExcept`).
-  - Zunft's own namespace may reach only LiteLLM, Jira, GitHub.com, Mimir, Loki, the Kubernetes API, Mem0 and Presidio. Runs' dependencies come from fetch sandboxes in the runs' namespace, not from the worker (D99).
-  - Mem0 may reach only Postgres and the server's model proxy, and only Zunft may reach Mem0.
+  - Zunft's own namespace may reach only LiteLLM, GitHub.com, Mimir, Loki, the Kubernetes API and Presidio. Runs' dependencies come from fetch sandboxes in the runs' namespace, not from the worker (D99).
   - Agents' web tools (D66) go out from the server through an egress proxy (e.g. Stripe's smokescreen): HTTPS only, no internal or cluster addresses, no model providers; the server checks the same itself. With SearXNG instead of Brave (D70), SearXNG may reach its search engines. Nothing else in Zunft reaches the open internet.
   - Nothing outside the cluster reaches the internal port (`:8071`): the ingress routes only the web port.
-- **Secrets:** the GitHub App key and the Jira token are mounted only into the worker, and the webhook secret only into the server. Runs never get any of them.
+- **Secrets:** the GitHub App key is mounted only into the worker, and the webhook secret only into the server. Runs never get any of them.
 - **Write separation in code:** ingestion requests read-only GitHub tokens; only the outbox executor requests write tokens.
 
 ## Observability of Zunft itself
@@ -383,7 +380,7 @@ A role can do several kinds of work: the Auditor audits a repository and checks 
 
 | Where | Says per kind |
 |---|---|
-| `kinds` in `internal/runs/kinds.go` | The facts that need no code: the role, the prompt, the submit tool and the reminder to call it, whether it changes files, reads related repositories and gets Jira issues |
+| `kinds` in `internal/runs/kinds.go` | The facts that need no code: the role, the prompt, the submit tool and the reminder to call it, whether it changes files and reads related repositories |
 | `runs.Work`, registered by the agent's package in its `New` | The commit it starts from, its part of the briefing, how its work is started again, whether its runner uploads something, and its token budget and time limit, from the agent's settings |
 | `resultTools` in `internal/mcpserver/runs.go` | The tools its agent reports and submits with |
 | `followUps` in `internal/worker/ended.go` | What follows when a run of it ended |

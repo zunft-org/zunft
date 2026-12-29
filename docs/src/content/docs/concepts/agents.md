@@ -28,7 +28,7 @@ Zunft has six agents. Each is a role: a prompt, a set of tools, a briefing and l
 Plans a change before the Engineer builds it.
 
 - **Runs** for every change: a task a person asks for (**New case**, or *Add a change* on a case), a finding someone takes on, and an automatic fix. Reviews of people's pull requests don't go through it.
-- **Reads** what was asked, the finding it's for, the repository's summary and its related repositories (checked out next to it), team memory and Jira. For a revision, the last version and what an engineer asked to change.
+- **Reads** what was asked, the finding it's for, the repository's summary and its related repositories (checked out next to it), and team memory. For a revision, the last version and what an engineer asked to change.
 - **Hands in** one design: a summary; one option, or up to three when there is a real choice, each with its approach, pros, cons, and 1 to 6 places in the code it rests on (repository, file, line and the quoted text); the recommended option; the risks; and one task for each repository that changes, with what makes it done.
 - **A person decides** only when Zunft can't find a quote in its file: then the design waits in *Needs you*, to approve or send back. When every quote is found, its tasks start at once. A run without a design is tried once more; after the second, the Engineer starts from the task as it was asked.
 
@@ -69,7 +69,7 @@ Summarises each repository for engineers and agents who haven't seen it.
 - **Hands in** a structured summary: purpose, kind, languages, how to build, test and run it, structure, what it offers and uses, deployment, conventions, owners and notes. Also the services it builds or deploys, and its **connections**: each repository or service it deploys, calls or uses as a library, with the file, line and an exact quote. Zunft keeps a connection only when the quote is in the file.
 - **Nothing to decide.** A summary is derived state: stored with its commit, replaced when the branch moves. It goes into every run's briefing, `get_briefing`, `search_repos`, `get_repo_summary` and the repository's page.
 
-It runs at the model's lowest priority, `ZUNFT_SUMMARY_PARALLEL` (2) at a time. Hundreds of repositories take a night or two the first time. The same worker also reads finished Jira issues and proposes what's worth keeping as team memory: see [Jira](knowledge.md#jira).
+It runs at the model's lowest priority, `ZUNFT_SUMMARY_PARALLEL` (2) at a time. Hundreds of repositories take a night or two the first time. The same worker also runs memory's automation: an agent's or tool's observation with at least `ZUNFT_MEMORY_CORROBORATION` (2) distinct sources is confirmed on its own, and the sweep renews entries that are still in use or retires those that aren't — every call recorded in Memory › Automation, where it can be undone. The sweep needs no model ([Memory](memory.md#the-automation-feed)).
 
 ## Auditor
 

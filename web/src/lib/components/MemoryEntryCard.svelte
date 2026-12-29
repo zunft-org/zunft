@@ -18,11 +18,16 @@
 	const personal = $derived(entry.scope === 'personal');
 	const ownProposal = $derived(entry.status === 'proposed' && entry.mine);
 	const links = $derived(sourceLinks(entry));
+	// Extraction: what the model read became this fact, and the original is kept for review.
+	const extracted = $derived(!!entry.originalText && entry.originalText !== entry.content);
 </script>
 
 <article class="flex flex-col gap-3">
 	<div class="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
 		<Badge variant="secondary">{scopeLabel(entry)}</Badge>
+		{#if entry.auto}
+			<Badge variant="outline">Automation</Badge>
+		{/if}
 		<span>
 			{#if personal}
 				Added{entry.source ? ` via ${entry.source}` : ''} · {timeAgo(entry.createdAt)}
@@ -34,6 +39,11 @@
 		</span>
 	</div>
 	<p class={large ? 'text-lg leading-relaxed' : 'leading-relaxed'}>{entry.content}</p>
+	{#if extracted}
+		<p class="text-sm text-muted-foreground">
+			From: <span class="italic">{entry.originalText}</span>
+		</p>
+	{/if}
 	{#if links.length}
 		<p class="flex flex-wrap gap-x-3 text-sm text-muted-foreground">
 			Source:
@@ -51,7 +61,9 @@
 	{/if}
 	{#if entry.status === 'confirmed' && entry.reviewedBy}
 		<p class="text-sm text-muted-foreground">
-			Confirmed by {entry.reviewedBy}{entry.expiresAt
+			{entry.auto ? 'Confirmed automatically' : `Confirmed by ${entry.reviewedBy}`}
+			{entry.lastUsedAt ? ` · last used ${timeAgo(entry.lastUsedAt)}` : ''}
+			{entry.expiresAt
 				? ` · expires ${new Date(entry.expiresAt).toLocaleDateString('en-GB', { dateStyle: 'medium' })}`
 				: ''}
 		</p>

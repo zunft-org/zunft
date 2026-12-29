@@ -20,7 +20,6 @@ import (
 	"zunft/internal/engineer"
 	"zunft/internal/enum"
 	"zunft/internal/memory"
-	"zunft/internal/memory/memorytest"
 	"zunft/internal/qa"
 	"zunft/internal/runs"
 	"zunft/internal/runs/runstest"
@@ -94,7 +93,7 @@ func setup(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &env{pool: pool, core: c, mem: memory.New(pool, memorytest.New(), time.Hour, memory.DefaultMinScore, slog.Default()), svc: svc,
+	return &env{pool: pool, core: c, mem: memory.New(pool, time.Hour, time.Hour, 2, memory.DefaultMinScore, slog.Default()), svc: svc,
 		kube: &kube{started: make(chan uuid.UUID, 4), result: make(chan error, 4)}, user: u, repo: repo}
 }
 

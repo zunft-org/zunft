@@ -22,7 +22,7 @@ Zunft is one binary. It reads its configuration from `ZUNFT_*` environment varia
 | Variable | Default | Meaning |
 |---|---|---|
 | `ZUNFT_ADDR` | `:8070` | Listen address of the web UI, API, MCP server and the model endpoint for people's harnesses (`/v1`, D116) |
-| `ZUNFT_INTERNAL_ADDR` | `:8071` | The port runs and Mem0 reach, never routed through the ingress. Server: model proxy (`/llm/v1`), MCP for runs, runner API. Worker: git proxy, dependencies for runs and fetch sandboxes, code reads for the server (`/code/v1`) |
+| `ZUNFT_INTERNAL_ADDR` | `:8071` | The port runs and the worker reach, never routed through the ingress. Server: model proxy (`/llm/v1`), MCP for runs, runner API. Worker: git proxy, dependencies for runs and fetch sandboxes, code reads for the server (`/code/v1`) |
 | `ZUNFT_OPS_ADDR` | `:9070` | Prometheus metrics (`/metrics`) and Go's profiler (`/debug/pprof/`). Runs can't reach it |
 | `ZUNFT_BASE_URL` | `http://localhost:8070` | Public URL, for the SSO redirect and links |
 | `ZUNFT_DATABASE_URL` | the dev database | PostgreSQL with pgvector |
@@ -47,14 +47,14 @@ Zunft is one binary. It reads its configuration from `ZUNFT_*` environment varia
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `ZUNFT_MEM0_URL` | `http://localhost:8072` | Zunft's Mem0 service ([`mem0/`](../../../../../mem0/README.md)) |
-| `ZUNFT_MEM0_TOKEN` | | Token Zunft sends to Mem0 (`MEM0_SERVICE_TOKEN` there). Required |
 | `ZUNFT_MEMORY_EXPIRY` | `4320h` (180 days) | Confirmed shared memory expires after this, unless someone confirms it again |
-| `ZUNFT_MEMORY_MIN_SCORE` | `0.4` | The engine score a search hit needs to be relevant: hits below it are dropped, so a query that matches nothing doesn't suggest unrelated facts (D132). Calibrated with `internal/memory/mem0_live_test.go`; adjust it if a relevant query stops answering or unrelated facts sneak through |
+| `ZUNFT_MEMORY_RENEWAL` | `2160h` (90 days) | How recently used an entry that fell due must be to count as still in use: used again within this window, it is renewed by the machine instead of retired |
+| `ZUNFT_MEMORY_CORROBORATION` | `2` | How many distinct sources an agent's or tool's observation must cite to be confirmed automatically; anything else waits for an engineer |
+| `ZUNFT_MEMORY_MIN_SCORE` | `0.4` | The engine score a search hit needs to be relevant: hits below it are dropped, so a query that matches nothing doesn't suggest unrelated facts (D132). Adjust it if a relevant query stops answering or unrelated facts sneak through |
 
 ## Model
 
-All model calls from runs and Mem0 go through Zunft's model proxy in the server ([how it works](../concepts/model-proxy.md)). It holds the only model credentials. The limits below hold for all server replicas together.
+All model calls from runs and Zunft's own services go through the model proxy in the server ([how it works](../concepts/model-proxy.md)). It holds the only model credentials. The limits below hold for all server replicas together.
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -64,7 +64,6 @@ All model calls from runs and Mem0 go through Zunft's model proxy in the server 
 | `ZUNFT_LLM_EMBEDDING_MODEL` | the chat model | The embedding model |
 | `ZUNFT_LLM_EMBEDDING_URL` | `ZUNFT_LLM_URL` | OpenAI-compatible base URL for embeddings when the chat endpoint serves no embedding model; embeddings then use `ZUNFT_LLM_EMBEDDING_API_KEY` |
 | `ZUNFT_LLM_EMBEDDING_API_KEY` | Zunft's LLM key | The second endpoint's key, when its embedding endpoint differs from the chat one |
-| `ZUNFT_LLM_MEM0_TOKEN` | | Token Mem0 uses to call the proxy (`MEM0_LLM_API_KEY` there) |
 | `ZUNFT_LLM_FAKE_SCRIPT` | | JSON file with scripted replies for the fake model, and tool calls to make before a reply (see `internal/llm/fake.go`) |
 | `ZUNFT_LLM_START_CONCURRENT` | `2` | Model calls at once when the gate is first set up; the limit then adapts, and is kept across restarts |
 | `ZUNFT_LLM_MAX_CONCURRENT` | `4` | Hard cap during working hours, so engineers' own tools keep room |
@@ -130,9 +129,8 @@ The three `ZUNFT_RUN_OCR*` variables are read by `zunft run` in the run environm
 | `ZUNFT_CHAT_REASONING_EFFORT` | | Passed to the model with every call of the [chat](../concepts/chat.md) in the UI, e.g. `low`. Empty sends nothing, so the model thinks as it does by default and people see its thinking |
 | `ZUNFT_CHAT_LOOKUP_ROUNDS` | `25` | How many times in one answer the model may call Zunft's tools before it has to answer with what it found; a call past that is denied with the redirect to answer, the round after carries an explicit instruction to do so, and a call after that has the answer closed |
 | `ZUNFT_RUN_OPENCODE` | `opencode` | The opencode binary, for the process backend |
-| `ZUNFT_ALLOW_LOCAL_REPOS` | `false` | Allow absolute paths to local repositories as remotes, and http addresses for git servers and Jira. Development only |
-| `ZUNFT_SERVER_URL` | `http://localhost:8071` | The server's internal address as the worker reaches it: the worker's own model calls (reading finished Jira issues) go through the server's model proxy. The Helm chart sets it |
-| `ZUNFT_FAKE_JIRA` | `false` | `zunft dev` only: serve a fake Jira Data Center with a made-up project `PAY` at `/fake-jira` on the internal port |
+| `ZUNFT_ALLOW_LOCAL_REPOS` | `false` | Allow absolute paths to local repositories as remotes, and http addresses for git servers. Development only |
+| `ZUNFT_SERVER_URL` | `http://localhost:8071` | The server's internal address as the worker reaches it: the worker's own model calls go through the server's model proxy. The Helm chart sets it |
 | `ZUNFT_FAKE_GITHUB` | `false` | `zunft dev` only: serve a fake GitHub at `/fake-github` on the internal port, with the App installed on a sample repository `example-org/payments-api`; it replaces the App's settings below. Its pages open pull requests as a person (also the one for a change Zunft pushed), approve them and fail their checks |
 | `ZUNFT_PRESIDIO_URL` | | Presidio analyzer. The agents' web tools are on only with it: every outbound query passes the personal-data check |
 | `ZUNFT_BRAVE_API_KEY` | | Brave Search API key; set, `search_web` uses Brave (D70) |

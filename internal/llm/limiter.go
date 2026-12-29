@@ -1,4 +1,4 @@
-// Package llm is Zunft's model proxy: every model call from runs and from Mem0 waits in one
+// Package llm is Zunft's model proxy: every model call from runs and from Zunft's own services waits in one
 // priority queue, runs under an adaptive limit below a hard cap, and is measured.
 package llm
 

@@ -1,25 +1,25 @@
 ---
 title: The full design
-description: The complete concept Zunft is built toward, including the parts not built yet - observability sources, the SRE agent, the Architect's review mode, Jira writes and the full work organizer.
+description: The complete concept Zunft is built toward, including the parts not built yet - observability sources, the SRE agent, the Architect's review mode and the full work organizer.
 ---
 
 This is the concept Zunft is built toward. Most of it is built, and the built parts have pages of their own under Concepts. This page keeps the whole picture, and the parts that are designed but not built yet: they are marked **planned**. The [roadmap](../../../../../ROADMAP.md) tracks what's next.
 
-Zunft was designed for one kind of environment: an internal open-weight model (Qwen, about 27B, with about 120k tokens of context) behind LiteLLM, Jira Data Center, GitHub.com and GitLab, and Kubernetes with Mimir, Loki and Alertmanager. Most of these are configuration or optional adapters.
+Zunft was designed for one kind of environment: an internal open-weight model (Qwen, about 27B, with about 120k tokens of context) behind LiteLLM, GitHub.com and GitLab, and Kubernetes with Mimir, Loki and Alertmanager. Most of these are configuration or optional adapters.
 
 ## Components
 
 ```
                      ┌──────────────────────────── Zunft (Kubernetes) ─────────────────────────────┐
- Jira DC (polled) ──►│  Ingestion ──► Context layer ──► Orchestrator ──────────────► Job queue     │
- GitHub (webhook) ──►│                      │            (briefings,                  ▲     │      │
- Mimir, Loki ───────►│                      ▼            size check)                  │     ▼      │
- Alertmanager ──────►│                   Sweeps               │ too big               │ Agent runs │
- Kubernetes ────────►│                      │                 ▼                       │     │      │
+ GitHub (webhook) ──►│  Ingestion ──► Context layer ──► Orchestrator ──────────────► Job queue     │
+ Mimir, Loki ───────►│                      │            (briefings,                  ▲     │      │
+ Alertmanager ──────►│                      ▼            size check)                  │     ▼      │
+ Kubernetes ────────►│                   Sweeps               │ too big               │ Agent runs │
+                     │                      │                 ▼                       │     │      │
                      │                      ▼           Work organizer ── work plan ──┘     │      │
                      │                  Findings         (job file) ◄──── results ─────────┤      │
                      │                                                                      ▼      │
-                     │                                        change sets, reviews,      Outbox ───│──► GitHub, Jira
+                     │                                        change sets, reviews,      Outbox ───│──► GitHub
                      │                                        comments, tickets        (human ack) │
                      │                                                                             │
                      │  Used by agent runs: Memory (MCP) · Guidelines · Git proxy · model proxy    │
@@ -31,16 +31,16 @@ Zunft was designed for one kind of environment: an internal open-weight model (Q
 
 | Component | Job | Status |
 |---|---|---|
-| **Ingestion** | Read the sources and normalise what they say | Git servers, GitHub webhooks and Jira built; Mimir, Loki, Alertmanager and Kubernetes planned |
+| **Ingestion** | Read the sources and normalise what they say | Git servers and GitHub webhooks built; Mimir, Loki, Alertmanager and Kubernetes planned |
 | **Git proxy and repo cache** | Runs clone through a read-only proxy; the worker's clones serve summaries, checks and pushes | Built ([how](../concepts/runs.md#the-read-only-git-proxy)) |
-| **Context layer** | Derived state: summaries, the catalog, the map, findings, Jira issues | Built ([What Zunft knows](../concepts/knowledge.md)) |
+| **Context layer** | Derived state: summaries, the catalog, the map, findings | Built ([What Zunft knows](../concepts/knowledge.md)) |
 | **Orchestrator** | Turn triggers into runs, build briefings, check sizes, collect proposals. Plain code, not an LLM | Built for every trigger that exists |
 | **Work organizer** | Split work too big for one context window | Large reviews built; the rest planned ([below](#the-work-organizer)) |
 | **Job queue** | Priorities, limits per kind, retries | Built on River |
 | **Agent runtime** | OpenCode, headless, in a sandbox, with Zunft's tools over MCP | Built ([Agent runs](../concepts/runs.md)) |
-| **Memory** | Shared memory with scopes and review, on Mem0 | Built ([Memory](../concepts/memory.md)) |
+| **Memory** | Shared memory with scopes and review, in Zunft's Postgres | Built ([Memory](../concepts/memory.md)) |
 | **Guidelines repo** | The team's standards, `AGENTS.md`, skills; the one source of truth | The team's; Zunft reads `AGENTS.md` per repository |
-| **Outbox** | Holds every write for GitHub or Jira until a person acks it | Built for GitHub; Jira planned |
+| **Outbox** | Holds every write for GitHub until a person acks it | Built |
 | **Egress gate** | Checks every outbound text (the web tools) | Built ([What may leave](../concepts/egress.md)) |
 | **Model proxy** | One queue and limit in front of the model | Built ([Model capacity](../concepts/model-proxy.md)) |
 | **Audit log** | Append-only record of runs, acks and reviews | Built |
@@ -54,30 +54,25 @@ Zunft was designed for one kind of environment: an internal open-weight model (Q
 | GitHub (webhook) | A pull request opened, reopened or ready for review | QA | Built |
 | GitHub (webhook) | Checks failed on Zunft's pull request | Engineer | Built |
 | Schedule, when the model has room | Repositories to summarise, audit or compact; findings to fix | Indexer, Auditor, Compactor, Engineer | Built |
-| Jira (polled) | An epic labelled `zunft:plan` | Architect | Planned |
-| Jira (polled) | A ticket labelled `zunft:ready` | Engineer | Planned |
 | GitHub (webhook) | A pull request that crosses boundaries | Architect (review mode) | Planned |
 | Alertmanager (webhook, inside your network) | An alert firing | SRE | Planned |
 | Kubernetes | A rollout of a service | SRE (post-deploy watch) | Planned |
 | Web UI | An exploration or design discussion | Work organizer | Planned |
 | Any | A task too big for one run | Work organizer | Built for reviews |
 
-Label names are placeholders. Jira is polled every 5 minutes, so Zunft works where Jira webhooks aren't allowed.
-
 ## A new feature, end to end
 
-How the full design takes a feature from Jira to production. Steps marked *planned* aren't built yet; today a change starts from **New case**.
+How the full design takes a feature to production. Steps marked *planned* aren't built yet; today a change starts from **New case**.
 
-1. *Planned:* an epic in Jira gets the label `zunft:plan`; Zunft picks it up at its next poll.
-2. The orchestrator builds a briefing: the ask, related tickets, affected repositories and services, related memory.
-3. **The Architect** drafts a design.
-4. When Zunft finds every quote in the design, its tasks start; otherwise an engineer reviews it. *Planned:* after an ack, the outbox opens a pull request to the docs repository and creates the tasks in Jira.
-5. **The Engineer** implements each task in a sandbox and hands in a change set.
-6. **QA** reviews the case's changes; when it asks for changes, the Engineer revises them, at most twice. An engineer acks, the outbox pushes a branch, and a person opens its pull request (D124).
-7. **QA** reviews the pull request on GitHub. *Planned:* the **Architect in review mode** reviews it for fit. Large pull requests are split and merged into one review.
-8. A person reviews and merges.
-9. *Planned:* once the rollout shows up in Kubernetes, the **SRE** watches the affected services, and writes a finding if something regresses.
-10. What was learned along the way is proposed as memory, and an engineer confirms it.
+1. The orchestrator builds a briefing: the ask, related tickets, affected repositories and services, related memory.
+2. **The Architect** drafts a design.
+3. When Zunft finds every quote in the design, its tasks start; otherwise an engineer reviews it. *Planned:* after an ack, the outbox opens a pull request to the docs repository.
+4. **The Engineer** implements each task in a sandbox and hands in a change set.
+5. **QA** reviews the case's changes; when it asks for changes, the Engineer revises them, at most twice. An engineer acks, the outbox pushes a branch, and a person opens its pull request (D124).
+6. **QA** reviews the pull request on GitHub. *Planned:* the **Architect in review mode** reviews it for fit. Large pull requests are split and merged into one review.
+7. A person reviews and merges.
+8. *Planned:* once the rollout shows up in Kubernetes, the **SRE** watches the affected services, and writes a finding if something regresses.
+9. What was learned along the way is proposed as memory, and an engineer confirms it.
 
 ## Planned sources
 
@@ -102,7 +97,6 @@ services:
   - name: billing-api
     team: payments
     repos: [example-org/billing-api]
-    jira: { project: PAY, component: Billing }
     kubernetes: { namespace: billing, deployments: [billing-api] }
     metrics: '{namespace="billing", app="billing-api"}'   # Mimir selector
     logs: '{namespace="billing", app="billing-api"}'      # Loki selector
@@ -142,7 +136,6 @@ Reviews pull requests that cross boundaries: API definitions, schemas and migrat
 
 ### Later, maybe
 
-- **Delivery / PM:** Jira hygiene, sprint health.
 - **Docs:** keeps runbooks and READMEs in step with the code.
 
 ## The work organizer
@@ -180,10 +173,6 @@ Some work doesn't fit into one agent's context window: large pull request review
 
 **Rules.** The plan is data, executed by plain code. Results travel between agents, transcripts don't. Links, not contents. Coverage is explicit: what a failed part didn't cover is named. Parts have the same permissions as every run: they only propose.
 
-## Writing to Jira
-
-*Planned:* agents draft tickets and comments (the Architect's tasks, a finding as a ticket, the Engineer's question on its ticket), and the Jira service account creates them after an ack, through the outbox, like everything else that leaves Zunft.
-
 ## Capacity defaults
 
 The design's starting points; the built ones are settings ([configuration](../reference/configuration.md)):
@@ -196,12 +185,11 @@ The design's starting points; the built ones are settings ([configuration](../re
 | Large reviews | At most 10 parts, 3 at once, 10M tokens together |
 | Work plans | *Planned:* ack above 10 parts; at most 30; one level deep; at most 2 follow-up rounds; discussions at most 3 rounds |
 | Retries | A failed run an hour later, at most 3 times |
-| Jira polling | Every 5 minutes |
 
 ## Deployment
 
 - One Helm chart; Zunft in its namespace, agent runs in `zunft-runs` with a default-deny network policy ([Deploy](../guides/deploy.md)).
-- Only the worker reaches GitHub, which already hosts the code. Jira, the model gateway and, planned, Mimir, Loki and Alertmanager are internal.
+- Only the worker reaches GitHub, which already hosts the code. The model gateway and, planned, Mimir, Loki and Alertmanager are internal.
 - **No component may reach a model provider.** Only the web tools (agent runs) and dependencies-on-request fetch sandboxes talk to public services, the web tools through the egress checks.
 - One ingress for the UI, the API, MCP and the GitHub webhook path.
 - **Operations:** the team runs Zunft itself, with no on-call. Zunft is not on any critical path: if it's down, agent work waits and engineers work as before.

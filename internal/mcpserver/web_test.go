@@ -32,7 +32,7 @@ func (noPII) Find(context.Context, string) ([]egress.Finding, error) { return ni
 func TestWebTools(t *testing.T) {
 	pool := testdb.New(t)
 	c := core.New(pool, slog.Default())
-	mem := memory.New(pool, memorytest.New(), time.Hour, memory.DefaultMinScore, slog.Default())
+	mem := memory.New(pool, time.Hour, time.Hour, 2, memory.DefaultMinScore, slog.Default()).WithModel(memorytest.New().Embed, memorytest.New().Extract)
 	svc := agents.New(pool, agents.Config{
 		Runs:     runs.Config{TokenBudget: 1000, AllowLocalRepos: true},
 		Engineer: engineer.Config{Timeout: time.Hour},

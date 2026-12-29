@@ -17,7 +17,6 @@ import (
 	"zunft/internal/coderead"
 	"zunft/internal/core"
 	"zunft/internal/indexer"
-	"zunft/internal/jira"
 	"zunft/internal/memory"
 	"zunft/internal/runs"
 	"zunft/internal/xtext"
@@ -117,7 +116,6 @@ type Knowledge struct {
 	Repos     *runs.Service
 	Summaries *indexer.Service
 	Catalog   *catalog.Catalog
-	Jira      *jira.Service
 	Briefings *briefing.Builder
 	// Code reads the repositories' files; nil: no reading of code.
 	Code coderead.Reader
@@ -136,8 +134,7 @@ func (k *Knowledge) link(path string) string {
 
 // Tools lists Zunft's tools as things are now. A harness also gets the one that notes a fact in
 // memory, and a link with a case it suggests; the chat in the UI only reads, and shows a
-// suggested case itself. Jira's tools are left out while no project is connected: a tool that
-// can't find anything is a tool a small model calls anyway.
+// suggested case itself.
 func (k *Knowledge) Tools(ctx context.Context, harness bool) []Tool {
 	var out []Tool
 	if k.Briefings != nil {
@@ -157,11 +154,6 @@ func (k *Knowledge) Tools(ctx context.Context, harness bool) []Tool {
 	}
 	if k.Catalog != nil {
 		out = append(out, k.service())
-	}
-	if k.Jira != nil {
-		if on, err := k.Jira.Connected(ctx); err == nil && on {
-			out = append(out, k.searchJira(), k.jiraIssue())
-		}
 	}
 	if k.Repos != nil && k.Cases != nil {
 		out = append(out, k.suggestCase(harness))
@@ -224,13 +216,13 @@ func (k *Knowledge) repoSource(r runs.Repo) ChatSource {
 
 type briefingArgs struct {
 	Repo    string `json:"repo,omitempty" jsonschema:"A repository's name"`
-	Ticket  string `json:"ticket,omitempty" jsonschema:"A Jira issue's key or a Zunft task's ID, only if the person named one"`
+	Ticket  string `json:"ticket,omitempty" jsonschema:"A Zunft task's ID, only if the person named one"`
 	Service string `json:"service,omitempty" jsonschema:"A service from the catalog"`
 }
 
 func (k *Knowledge) briefingTool() Tool {
 	return newTool("get_briefing",
-		"Get a briefing before working on something: the ticket and the Jira issues it mentions, the services it touches (owners, workloads, dependencies), the repository's summary and guidelines, related memory, open findings and recent work. Name a repository, a ticket or a service. Call it once at the start of a task.",
+		"Get a briefing before working on something: the ticket, the services it touches (owners, workloads, dependencies), the repository's summary and guidelines, related memory, open findings and recent work. Name a repository, a ticket or a service. Call it once at the start of a task.",
 		[2]string{"getting", "got"},
 		func(in briefingArgs) string {
 			return "the briefing for " + first(in.Ticket, in.Repo, in.Service, "the task")
@@ -745,60 +737,6 @@ func (k *Knowledge) service() Tool {
 				b.WriteByte('\n')
 			}
 			return Found{Text: b.String(), Sources: []ChatSource{{Kind: "service", Label: "Service " + s.Name, URL: k.link("/knowledge/repos?view=services")}}}, nil
-		})
-}
-
-func (k *Knowledge) searchJira() Tool {
-	return newTool("search_jira",
-		"Find issues in the company's Jira projects by their words (summary, description and comments), best matches first, or by key. Use it to learn what was decided, tried or fixed before.",
-		[2]string{"searching", "searched"},
-		func(in queryArgs) string { return "Jira for " + quote(in.Query) },
-		func(ctx context.Context, _ core.User, in queryArgs) (Found, error) {
-			if strings.TrimSpace(in.Query) == "" {
-				return Found{}, core.Invalid("Say what to look for.")
-			}
-			hits, err := k.Jira.Search(ctx, in.Query, nil, 10)
-			if err != nil {
-				return Found{}, err
-			}
-			if len(hits) == 0 {
-				return Found{Text: "No issue matches. Try other words."}, nil
-			}
-			var b strings.Builder
-			var sources []ChatSource
-			for _, h := range hits {
-				fmt.Fprintf(&b, "- %s (%s, %s): %s\n", h.Key, h.Type, h.Status, h.Summary)
-				if h.Snippet != "" {
-					fmt.Fprintf(&b, "  %s\n", short(h.Snippet, 240))
-				}
-				sources = append(sources, ChatSource{Kind: "issue", Label: h.Key + " " + short(h.Summary, 70), URL: h.URL})
-			}
-			return Found{Text: b.String(), Sources: sources}, nil
-		})
-}
-
-type issueArgs struct {
-	Key string `json:"key" jsonschema:"The issue's key, as the person or search_jira gave it"`
-}
-
-// The most of an issue one call returns, in characters: description and comments are cut to fit,
-// the newest comments kept.
-const issueLimit = 12000
-
-func (k *Knowledge) jiraIssue() Tool {
-	return newTool("get_jira_issue",
-		"Read a Jira issue: its status, description, links and comments (long ones cut, the newest comments kept).",
-		[2]string{"reading", "read"},
-		func(in issueArgs) string { return first(strings.ToUpper(in.Key), "a Jira issue") },
-		func(ctx context.Context, _ core.User, in issueArgs) (Found, error) {
-			is, err := k.Jira.Issue(ctx, in.Key)
-			if errors.Is(err, core.ErrNotFound) {
-				return Found{Text: "Zunft has no issue with this key; find issues with " + Prefix + "search_jira."}, nil
-			}
-			if err != nil {
-				return Found{}, err
-			}
-			return Found{Text: is.Text(issueLimit), Sources: []ChatSource{{Kind: "issue", Label: is.Key + " " + short(is.Summary, 70), URL: is.URL}}}, nil
 		})
 }
 

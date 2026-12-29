@@ -14,15 +14,15 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version }}
 {{- end -}}
 
-{{/* Selector labels of one component: server, worker, mem0, presidio, searxng, migrate. */}}
+{{/* Selector labels of one component: server, worker, presidio, searxng, migrate. */}}
 {{- define "zunft.selector" -}}
 app.kubernetes.io/name: {{ .root.Chart.Name }}
 app.kubernetes.io/instance: {{ .root.Release.Name }}
 app.kubernetes.io/component: {{ .component }}
 {{- end -}}
 
-{{/* The images' tag: image.tag, or the chart's appVersion. Mem0's and the runner's images are
-     published with the same tags, so they follow it unless set on their own. */}}
+{{/* The images' tag: image.tag, or the chart's appVersion. The runner's image is
+     published with the same tags, so it follows it unless set on its own. */}}
 {{- define "zunft.tag" -}}
 {{ .Values.image.tag | default .Chart.AppVersion }}
 {{- end -}}
@@ -103,7 +103,7 @@ topologySpreadConstraints:
 {{- end -}}
 
 {{/* A PodDisruptionBudget keeping one replica of a component up during drains and upgrades, when
-     it has more than one. Call with dict "root" . "component" "mem0" "replicas" n. */}}
+     it has more than one. Call with dict "root" . "component" "presidio" "replicas" n. */}}
 {{- define "zunft.pdb" -}}
 {{- if gt (int .replicas) 1 }}
 ---

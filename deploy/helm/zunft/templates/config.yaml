@@ -20,7 +20,6 @@ data:
   ZUNFT_LLM_RATE_TOKENS_PER_SECOND: {{ .Values.llm.rateTokensPerSecond | quote }}
   ZUNFT_LLM_RATE_BURST_SECONDS: {{ .Values.llm.rateBurstSeconds | quote }}
   ZUNFT_NIGHT: {{ .Values.llm.night | quote }}
-  ZUNFT_MEM0_URL: "http://{{ $name }}-mem0:8000"
   {{- if .Values.presidio.enabled }}
   ZUNFT_PRESIDIO_URL: "http://{{ $name }}-presidio:3000"
   {{- end }}

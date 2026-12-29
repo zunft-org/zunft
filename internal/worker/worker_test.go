@@ -8,7 +8,6 @@ import (
 
 	"zunft/internal/core"
 	"zunft/internal/memory"
-	"zunft/internal/memory/memorytest"
 	"zunft/internal/testdb"
 	"zunft/internal/worker"
 )
@@ -20,7 +19,7 @@ func TestHeartbeatJob(t *testing.T) {
 	c := core.New(pool, slog.Default())
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	mem := memory.New(pool, memorytest.New(), time.Hour, memory.DefaultMinScore, slog.Default())
+	mem := memory.New(pool, time.Hour, time.Hour, 2, memory.DefaultMinScore, slog.Default())
 	go func() {
 		done <- worker.Run(ctx, pool, worker.Deps{Core: c, Memory: mem, Version: "test", Log: slog.Default()})
 	}()

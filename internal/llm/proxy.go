@@ -23,11 +23,11 @@ import (
 	"zunft/internal/secretbox"
 )
 
-// Caller is who makes a model call: one of Zunft's services (Mem0), an agent run, or a person
+// Caller is who makes a model call: one of Zunft's services (memory), an agent run, or a person
 // (the chat, or their harness through Zunft's model endpoint, D116).
 type Caller struct {
 	Kind     string    // "service", "run" or "person"
-	Name     string    // the service, e.g. "mem0"; the run's role, e.g. "qa"; for a person "chat" or "harness"
+	Name     string    // the service, e.g. "memory"; the run's role, e.g. "qa"; for a person "chat" or "harness"
 	RunID    uuid.UUID // for runs
 	Priority Priority
 	// Ungated: the call takes no slot at the gate and doesn't move the limit. A person's calls
@@ -62,13 +62,11 @@ func (c Caller) Label() string { return c.Kind + "/" + c.Name }
 // Authenticate maps a bearer token to a caller.
 type Authenticate func(ctx context.Context, token string) (Caller, bool)
 
-// ServiceTokens authenticates Zunft's own services by their tokens: Mem0's, configured, and the
-// worker's (WorkerToken), for its own calls such as reading Jira issues.
-func ServiceTokens(mem0Token, workerToken string) Authenticate {
+// ServiceTokens authenticates Zunft's own services by their tokens: the worker's (WorkerToken),
+// for its own model calls over HTTP. Zunft's other model callers work in process and pass their
+// Caller directly.
+func ServiceTokens(workerToken string) Authenticate {
 	return func(_ context.Context, token string) (Caller, bool) {
-		if mem0Token != "" && subtle.ConstantTimeCompare([]byte(token), []byte(mem0Token)) == 1 {
-			return Caller{Kind: "service", Name: "mem0", Priority: PriorityMemory}, true
-		}
 		if workerToken != "" && subtle.ConstantTimeCompare([]byte(token), []byte(workerToken)) == 1 {
 			return Caller{Kind: "service", Name: "indexer", Priority: PrioritySweep}, true
 		}
@@ -156,7 +154,7 @@ type Call struct {
 // Recorder stores and counts finished calls. It must not block.
 type Recorder interface{ Record(Call) }
 
-// Proxy is the OpenAI-compatible endpoint for runs and Mem0, mounted at /llm. It sets the
+// Proxy is the OpenAI-compatible endpoint for runs and Zunft's own services, mounted at /llm. It sets the
 // model, waits for a slot at the gate, forwards to the upstream with Zunft's key, streams
 // the answer back and measures it. Callers never see the upstream key.
 type Proxy struct {

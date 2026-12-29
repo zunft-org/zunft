@@ -2,7 +2,7 @@
 // gets Zunft's tools next to the caller's own. When it calls one of Zunft's, Zunft runs it, hands
 // the model the result and lets it go on; a call of one of the caller's tools goes back to the
 // caller, as it would from the model itself. So a harness that points its model address at Zunft
-// has the team's memory, repositories, services and Jira without setting anything up, and the
+// has the team's memory, repositories and services without setting anything up, and the
 // chat in the UI is the same loop with no tools but Zunft's.
 //
 // The tools only read, except for a note into the person's memory, and they are Go functions

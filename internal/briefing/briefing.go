@@ -6,9 +6,7 @@ package briefing
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -18,7 +16,6 @@ import (
 	"zunft/internal/enum"
 	"zunft/internal/findings"
 	"zunft/internal/indexer"
-	"zunft/internal/jira"
 	"zunft/internal/memory"
 	"zunft/internal/runs"
 	"zunft/internal/xtext"
@@ -35,15 +32,13 @@ type Builder struct {
 	Catalog  *catalog.Catalog
 	Findings *findings.Store
 	Memory   *memory.Service
-	// Jira: a Jira issue as the ticket, and the issues a ticket mentions; nil: no Jira.
-	Jira *jira.Service
 	// BaseURL is the UI's address, for links.
 	BaseURL string
 }
 
 // Request names what the briefing is for: a ticket, a repository or a service.
 type Request struct {
-	Ticket  string // a Jira issue's key, or a Zunft ticket's ID or its first 8 characters as in branch names
+	Ticket  string // a Zunft ticket's ID or its first 8 characters, as in branch names
 	Repo    string
 	Service string
 }
@@ -54,26 +49,6 @@ func (b *Builder) Build(ctx context.Context, viewer core.User, req Request) (str
 	var repo *runs.Repo
 	var query []string
 
-	var mentioned []string // texts that may name Jira issues
-	var named string       // a Jira issue's text, which may name repositories and services
-	if t := strings.TrimSpace(req.Ticket); t != "" && b.Jira != nil && jiraKey.MatchString(strings.ToUpper(t)) {
-		is, err := b.Jira.Issue(ctx, t)
-		if errors.Is(err, core.ErrNotFound) {
-			return "", core.Invalid("Zunft has no Jira issue " + strings.ToUpper(t) + "; find issues with search_jira.")
-		}
-		if err != nil {
-			return "", err
-		}
-		query = append(query, is.Summary)
-		w.h("Jira " + is.Key)
-		w.text(is.Text(8000), 8000)
-		w.line(is.URL)
-		named = is.Summary + "\n" + is.Description + "\n" + strings.Join(is.Components, " ")
-		for _, l := range is.Links {
-			mentioned = append(mentioned, l.Key)
-		}
-		req.Ticket = ""
-	}
 	if t := strings.TrimSpace(req.Ticket); t != "" {
 		wi, err := b.ticket(ctx, t)
 		if err != nil {
@@ -89,7 +64,6 @@ func (b *Builder) Build(ctx context.Context, viewer core.User, req Request) (str
 		if cs := wi.ChangeSet; cs != nil {
 			w.line(fmt.Sprintf("Latest change set: %s, on %s.", cs.Status, cs.Branch))
 		}
-		mentioned = append(mentioned, wi.Title, wi.Description)
 	}
 	if r := strings.TrimSpace(req.Repo); r != "" && repo == nil {
 		found, err := b.Runs.RepoByName(ctx, r)
@@ -97,15 +71,6 @@ func (b *Builder) Build(ctx context.Context, viewer core.User, req Request) (str
 			return "", core.Invalid("No repository named " + r + " in the catalog.")
 		}
 		repo = &found
-	}
-
-	// A Jira issue names the repository and services it's about, if any.
-	if named != "" && repo == nil {
-		if found, err := b.repoNamedIn(ctx, named); err != nil {
-			return "", err
-		} else if found != nil {
-			repo = found
-		}
 	}
 
 	services, err := b.Catalog.List(ctx)
@@ -117,32 +82,15 @@ func (b *Builder) Build(ctx context.Context, viewer core.User, req Request) (str
 		if (req.Service != "" && s.Name == catalog.Name(req.Service)) ||
 			(repo != nil && slices.ContainsFunc(s.Facts, func(f catalog.Fact) bool {
 				return f.Kind == "repo" && f.Value == repo.Name && f.Status == "active"
-			})) || (named != "" && mentions(named, s.Name)) {
+			})) {
 			mine = append(mine, s)
 		}
 	}
 	if req.Service != "" && len(mine) == 0 {
 		return "", core.Invalid("No service named " + req.Service + " in the catalog.")
 	}
-	if repo == nil && len(mine) == 0 && named == "" {
+	if repo == nil && len(mine) == 0 {
 		return "", core.Invalid("Name a ticket, a repository or a service.")
-	}
-
-	if b.Jira != nil && len(mentioned) > 0 {
-		issues, more, err := b.Jira.Mentioned(ctx, mentioned...)
-		if err != nil {
-			return "", err
-		}
-		if len(issues) > 0 {
-			w.h("Jira issues it mentions")
-			for _, is := range issues {
-				w.line(fmt.Sprintf("- %s: %s (%s, %s)", is.Key, is.Summary, is.Type, is.Status))
-			}
-			if len(more) > 0 {
-				w.line("- also " + strings.Join(more, ", "))
-			}
-			w.line("Read them with get_jira_issue.")
-		}
 	}
 
 	if len(mine) > 0 {
@@ -243,35 +191,6 @@ func (b *Builder) Build(ctx context.Context, viewer core.User, req Request) (str
 		}
 	}
 	return w.String(), nil
-}
-
-// jiraKey is a Jira issue's key, as a ticket: PAY-123.
-var jiraKey = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,49}-[1-9][0-9]*$`)
-
-// repoNamedIn finds the repository a text names: the first whose name, or the last part of it,
-// appears as a word (four characters at least).
-func (b *Builder) repoNamedIn(ctx context.Context, text string) (*runs.Repo, error) {
-	repos, err := b.Runs.ListRepos(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for _, r := range repos {
-		if r.ArchivedAt != nil {
-			continue
-		}
-		last := r.Name[strings.LastIndex(r.Name, "/")+1:]
-		if (len(last) >= 4 && mentions(text, last)) || mentions(text, r.Name) {
-			return &r, nil
-		}
-	}
-	return nil, nil
-}
-
-// mentions: the text has the name as a word, ignoring case: "billing-api's timeout" names
-// billing-api, "billing-apis" doesn't.
-func mentions(text, name string) bool {
-	re, err := regexp.Compile(`(?i)(^|[^\pL\pN_-])` + regexp.QuoteMeta(name) + `($|[^\pL\pN_-])`)
-	return err == nil && re.MatchString(text)
 }
 
 // ticket finds a ticket by its ID or the start of it, as branch names carry it.

@@ -75,9 +75,6 @@ type Service struct {
 	log   *slog.Logger
 	// work is what each kind's package does for its runs (Handle).
 	work map[Kind]Work
-	// issues: the issues the task's title, description and branch mention, for its briefing
-	// (step 9d); the wiring provides it over the issue tracker (Jira). nil: no issues.
-	issues func(ctx context.Context, title, description, head string) (vars map[string]string, err error)
 	// reads: the repositories a run may read besides its own (D91); nil: none.
 	reads func(ctx context.Context, repo uuid.UUID, role string) ([]ReadRepo, error)
 	// summaries: what the Indexer wrote about repositories, for briefings; nil: nothing.
@@ -87,14 +84,6 @@ type Service struct {
 	// caseChangeRefs: the commits of the run's case's other changes, by repository (D143);
 	// nil: the run reads its neighbours at their default branches.
 	caseChangeRefs func(ctx context.Context, run Run) (map[uuid.UUID]string, error)
-}
-
-// WithIssues lets briefings carry the issues the task names: whether any issue tracker is
-// connected, and the text of the issues the title, description and branch mention, as the
-// briefing's Jira and Issues variables. The wiring implements it over Jira (step 9d), like the
-// other hooks: this package knows none of the trackers (D107).
-func (s *Service) WithIssues(f func(ctx context.Context, title, description, head string) (vars map[string]string, err error)) {
-	s.issues = f
 }
 
 // Summaries is what the Indexer wrote about repositories, as briefings use it. The Indexer's

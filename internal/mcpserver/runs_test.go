@@ -39,7 +39,7 @@ type noQueue struct{ runstest.NoQueue }
 func TestSubmitReviewOverMCP(t *testing.T) {
 	pool := testdb.New(t)
 	c := core.New(pool, slog.Default())
-	mem := memory.New(pool, memorytest.New(), time.Hour, memory.DefaultMinScore, slog.Default())
+	mem := memory.New(pool, time.Hour, time.Hour, 2, memory.DefaultMinScore, slog.Default()).WithModel(memorytest.New().Embed, memorytest.New().Extract)
 	svc := agents.New(pool, agents.Config{Runs: runs.Config{TokenBudget: 1000, AllowLocalRepos: true}, QA: qa.Config{Timeout: time.Hour}}, noQueue{}, slog.Default())
 	lena, _ := c.LoginOIDC(t.Context(), core.OIDCIdentity{Subject: "lena", DisplayName: "Lena"})
 	dir := t.TempDir()
@@ -113,7 +113,7 @@ func TestSubmitReviewOverMCP(t *testing.T) {
 func TestRoleTools(t *testing.T) {
 	pool := testdb.New(t)
 	c := core.New(pool, slog.Default())
-	mem := memory.New(pool, memorytest.New(), time.Hour, memory.DefaultMinScore, slog.Default())
+	mem := memory.New(pool, time.Hour, time.Hour, 2, memory.DefaultMinScore, slog.Default()).WithModel(memorytest.New().Embed, memorytest.New().Extract)
 	svc := agents.New(pool, agents.Config{
 		Runs:      runs.Config{TokenBudget: 1000, AllowLocalRepos: true},
 		Indexer:   indexer.Config{Timeout: time.Hour},
@@ -314,7 +314,7 @@ func (h hostHeader) RoundTrip(r *http.Request) (*http.Response, error) {
 func TestRunMCPThroughGateway(t *testing.T) {
 	pool := testdb.New(t)
 	c := core.New(pool, slog.Default())
-	mem := memory.New(pool, memorytest.New(), time.Hour, memory.DefaultMinScore, slog.Default())
+	mem := memory.New(pool, time.Hour, time.Hour, 2, memory.DefaultMinScore, slog.Default()).WithModel(memorytest.New().Embed, memorytest.New().Extract)
 	svc := agents.New(pool, agents.Config{Runs: runs.Config{TokenBudget: 1000, AllowLocalRepos: true}, Engineer: engineer.Config{Timeout: time.Hour}}, noQueue{}, slog.Default())
 	lena, _ := c.LoginOIDC(t.Context(), core.OIDCIdentity{Subject: "lena", DisplayName: "Lena"})
 	dir := t.TempDir()
@@ -349,7 +349,7 @@ func TestRunMCPThroughGateway(t *testing.T) {
 func TestRefuteMemoryOverMCP(t *testing.T) {
 	pool := testdb.New(t)
 	c := core.New(pool, slog.Default())
-	mem := memory.New(pool, memorytest.New(), time.Hour, memory.DefaultMinScore, slog.Default())
+	mem := memory.New(pool, time.Hour, time.Hour, 2, memory.DefaultMinScore, slog.Default()).WithModel(memorytest.New().Embed, memorytest.New().Extract)
 	svc := agents.New(pool, agents.Config{Runs: runs.Config{TokenBudget: 1000, AllowLocalRepos: true}, Engineer: engineer.Config{Timeout: time.Hour}}, noQueue{}, slog.Default())
 	lena, _ := c.LoginOIDC(t.Context(), core.OIDCIdentity{Subject: "lena", DisplayName: "Lena"})
 	mira, _ := c.LoginOIDC(t.Context(), core.OIDCIdentity{Subject: "mira", DisplayName: "Mira"})

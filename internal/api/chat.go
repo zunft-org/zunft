@@ -47,7 +47,7 @@ func registerChat(a huma.API, s *server) {
 	register(a, huma.Operation{
 		OperationID: "get-chat-thread", Method: http.MethodGet, Path: "/api/chat/threads/{id}",
 		Summary:     "One of your chats, with its questions and answers",
-		Description: "Each answer says what it rests on: what Zunft looked up for it, what it looked up earlier in the chat, or the model alone. It also lists the files and Jira issues it names that Zunft never showed the model.",
+		Description: "Each answer says what it rests on: what Zunft looked up for it, what it looked up earlier in the chat, or the model alone. It also lists the files it names that Zunft never showed the model.",
 		Tags:        tags, Security: sessionOnly,
 	}, func(ctx context.Context, in *IDPath) (*Out[chat.Thread], error) {
 		u, err := requireUser(ctx)

@@ -33,6 +33,21 @@ export const memoryQuery = (view: MemoryView, q = '') => ({
 	queryFn: () => unwrap(api.GET('/api/memory', { params: { query: { view, q, limit: 100 } } }))
 });
 
+// The decision kinds the Automation feed filters by, in the tab's order.
+export const decisionKinds = ['confirmed', 'retired', 'renewed'] as const;
+export type DecisionKind = (typeof decisionKinds)[number];
+
+/** Memory's automation feed: what the machine confirmed, renewed or retired on its own. */
+export const decisionsQuery = (kind: DecisionKind | 'all') => ({
+	queryKey: ['decisions', kind],
+	queryFn: () =>
+		unwrap(
+			api.GET('/api/memory/decisions', {
+				params: { query: { kind: kind === 'all' ? undefined : kind, limit: 100 } }
+			})
+		)
+});
+
 export const tokensQuery = () => ({
 	queryKey: ['tokens'],
 	queryFn: () => unwrap(api.GET('/api/tokens'))
@@ -121,14 +136,6 @@ export const pendingJudgementsQuery = () => ({
 export const repoCompactionQuery = (id: string) => ({
 	queryKey: ['repo-compaction', id],
 	queryFn: () => unwrap(api.GET('/api/repos/{id}/compaction', { params: { path: { id } } }))
-});
-
-export const jiraProjectsQuery = () => ({
-	queryKey: ['jira-projects'],
-	queryFn: () => unwrap(api.GET('/api/jira/projects')),
-	// Poll while a project waits for its first poll.
-	refetchInterval: (q: { state: { data?: { syncedAt?: string | null; syncError: string }[] } }) =>
-		q.state.data?.some((p) => !p.syncedAt && !p.syncError) ? 3000 : false
 });
 
 export const sourcesQuery = () => ({

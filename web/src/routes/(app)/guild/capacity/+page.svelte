@@ -21,7 +21,7 @@
 
 	// Callers by name: a run's caller is its agent's role, named by the guild's own names.
 	function callerName(kind: string, name: string): string {
-		if (kind === 'service' && name === 'mem0') return 'Mem0';
+		if (kind === 'service' && name === 'memory') return 'Memory';
 		if (kind === 'run') return `${agentOf(name).name} runs`;
 		// People (D116): the chat, and their harnesses on Zunft's model endpoint. One group each,
 		// never a person; their calls take no slot at the gate.
@@ -30,7 +30,7 @@
 	}
 	function endpointName(endpoint: string, kind: string, name: string): string {
 		if (endpoint === 'embeddings') return 'Embeddings';
-		return kind === 'service' && name === 'mem0' ? 'Fact extraction' : 'Chat';
+		return kind === 'service' && name === 'memory' ? 'Fact extraction' : 'Chat';
 	}
 	const nightStart = $derived(settings?.night.split('-')[0] ?? '');
 

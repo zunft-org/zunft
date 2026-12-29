@@ -47,19 +47,12 @@ func TestLoad(t *testing.T) {
 	if err := cfg.RequireOIDC(); err == nil {
 		t.Error("RequireOIDC must fail without issuer and client ID")
 	}
-	if err := cfg.RequireMem0(); err == nil {
-		t.Error("RequireMem0 must fail without a token")
-	}
-	t.Setenv("ZUNFT_MEM0_TOKEN", "t")
-	if cfg, _ := Load(); cfg.RequireMem0() != nil {
-		t.Error("RequireMem0 must pass with a token")
-	}
 
-	t.Setenv("ZUNFT_MEM0_URL", "zunft-mem0:8000")
+	t.Setenv("ZUNFT_MEMORY_CORROBORATION", "0")
 	if _, err := Load(); err == nil {
-		t.Error("a Mem0 URL without scheme must be rejected")
+		t.Error("ZUNFT_MEMORY_CORROBORATION below 1 must be rejected")
 	}
-	t.Setenv("ZUNFT_MEM0_URL", "http://zunft-mem0:8000")
+	t.Setenv("ZUNFT_MEMORY_CORROBORATION", "2")
 
 	t.Setenv("ZUNFT_BASE_URL", "not a url")
 	if _, err := Load(); err == nil {

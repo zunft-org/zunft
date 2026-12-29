@@ -26,7 +26,7 @@ export function scopeLabel(e: Pick<MemoryEntry, 'scope' | 'scopeRef'>): string {
 
 /** Refreshes everything memory-related after a change. */
 export function refresh(qc: QueryClient) {
-	invalidate(qc, ['memory', 'refusals', 'approvals-summary']);
+	invalidate(qc, ['memory', 'refusals', 'decisions', 'approvals-summary']);
 }
 
 /** Runs a change, shows a toast, refreshes the lists. Returns whether it worked. */
@@ -63,7 +63,11 @@ export const refusalsApi = {
 		unwrap(api.POST('/api/memory/refusals/{id}/reject', { ...path(id), body: { note } }))
 };
 
-// Where an entry came from, as links to check it against: e.g. the Jira issue the Indexer read.
+export const decisionsApi = {
+	undo: (id: string) => unwrap(api.POST('/api/memory/decisions/{id}/undo', path(id)))
+};
+
+// Where an entry came from, as links to check it against: e.g. the run that observed it.
 export function sourceLinks(entry: MemoryEntry): { href: string; label: string }[] {
 	return (entry.sourceLinks ?? [])
 		.filter((l) => l.startsWith('https://') || l.startsWith('http://'))

@@ -12,11 +12,11 @@ Zunft has not been tested in production. Start with a test cluster, test reposit
 ## What you bring
 
 - **Kubernetes** 1.30 or later, with a NetworkPolicy-capable network plugin.
-- **Postgres** 15 or later with the **pgvector** extension available. Zunft and Mem0 share one database; Mem0 uses its own schema `mem0`. Both create the `vector` extension if it's missing; if the database user may not create extensions, a DBA runs `CREATE EXTENSION vector;` once. **Or** let the chart create the database as a CloudNativePG cluster (below).
+- **Postgres** 15 or later with the **pgvector** extension available. Zunft's tables, memory included, live in one database and one schema; the migration creates the `vector` extension if it's missing. If the database user may not create extensions, a DBA runs `CREATE EXTENSION vector;` once. **Or** let the chart create the database as a CloudNativePG cluster (below).
 - **An OIDC client** at your identity provider: confidential, standard flow, redirect URI `<baseURL>/auth/oidc/callback`, scopes `openid profile email`, and a `groups` claim if groups should show.
-- **LiteLLM** (or any OpenAI-compatible gateway) with a chat model and an embedding model. Internal models only ([Choose a model](model.md)). Set `llm.embeddingDims` to the size of the embedding model's vectors (e.g. 768 for `jina-embeddings-v2-base-de`); Mem0 creates its vector table with it on the first start and doesn't resize it. If it was wrong, drop `mem0.facts` and restart Mem0.
+- **LiteLLM** (or any OpenAI-compatible gateway) with a chat model and an embedding model. Internal models only ([Choose a model](model.md)). The embedding model's vectors must have **1024 dimensions** — the size of Zunft's memory column. Qwen3-Embedding 0.6B returns 1024.
 - **An ingress** for the UI, MCP and the model endpoint for people's harnesses (`/v1`). Only the server's port 8070 goes through it; the internal port 8071 never does. Model calls stream for minutes: set the ingress's read timeout accordingly, and don't let it buffer responses. MCP sessions stay on the replica that answered their first request (D129): the Service pins each client to one replica, and the requests must keep arriving from addresses the affinity can see ([see below](#mcp-sessions-and-server-replicas)).
-- **The images,** from GitHub's container registry: `ghcr.io/zunft-org/zunft`, `zunft-mem0` and `zunft-runner` ([images and tags](#images-and-tags)). If you mirror them to a private registry, set `image.repository`, `mem0.image.repository` and `runs.image.repository`, and create an image pull secret in Zunft's namespace and in the runs' namespace, where the run Jobs pull the runner image:
+- **The images,** from GitHub's container registry: `ghcr.io/zunft-org/zunft` and `zunft-runner` ([images and tags](#images-and-tags)). If you mirror them to a private registry, set `image.repository` and `runs.image.repository`, and create an image pull secret in Zunft's namespace and in the runs' namespace, where the run Jobs pull the runner image:
 
   ```sh
   for ns in zunft zunft-runs; do
@@ -50,7 +50,6 @@ llm:
   url: https://litellm.example.com/v1
   model: qwen-27b
   embeddingModel: qwen3-embedding
-  embeddingDims: 1024
   # When the chat gateway serves no embedding model, send embeddings to a second one:
   # embeddingURL: https://embeddings.example.com/v1
   # embeddingAPIKey: <its key>          # only when it differs from the litellm one
@@ -66,7 +65,7 @@ ingress:
 helm upgrade --install zunft deploy/helm/zunft -n zunft --create-namespace -f zunft-values.yaml
 ```
 
-Every setting is in `deploy/helm/zunft/values.yaml`; Zunft's own settings are in [Configuration](../reference/configuration.md) and can be added under `env`. To connect repositories, the GitHub App and Jira, see [Connect repositories and Jira](sources.md).
+Every setting is in `deploy/helm/zunft/values.yaml`; Zunft's own settings are in [Configuration](../reference/configuration.md) and can be added under `env`. To connect repositories and the GitHub App, see [Connect repositories](sources.md).
 
 
 ### MCP sessions and server replicas
@@ -90,13 +89,11 @@ Either let the chart create the Secret from `secrets.*` in the values, or create
 | `ZUNFT_OIDC_CLIENT_SECRET` | The OIDC client's secret |
 | `ZUNFT_LLM_API_KEY` | The LiteLLM key |
 | `ZUNFT_LLM_EMBEDDING_API_KEY` | Optional: the second gateway's key, when `llm.embeddingURL` is set with its own key |
-| `ZUNFT_MEM0_TOKEN` | Between Zunft and Mem0; any long random string |
-| `ZUNFT_LLM_MEM0_TOKEN` | Mem0's token for Zunft's model proxy; any long random string |
 | `SEARXNG_SECRET` | SearXNG's secret key; any long random string |
 | `ZUNFT_SECRET_KEY` | Encrypts git servers' tokens in the database. Generated once if empty and kept on upgrades; **back it up** with the database, or the tokens have to be entered again |
 | `ZUNFT_BRAVE_API_KEY` | Optional: the Brave Search API instead of SearXNG |
 
-When the chart creates the Secret, it generates the three random tokens once and keeps them on upgrades.
+When the chart creates the Secret, it generates the random tokens once and keeps them on upgrades.
 
 
 ## The database as a CloudNativePG cluster
@@ -114,7 +111,7 @@ postgres:
 ```
 
 - The Cluster `<release>-db` uses CloudNativePG's "standard" Postgres 18 image, which includes pgvector. At bootstrap the operator creates the database `zunft`, owned by `zunft`, and the `vector` extension as superuser.
-- Server, worker, migrations and Mem0 read the URL from the operator's secret `<release>-db-app` (key `uri`); `secrets.databaseURL` isn't needed.
+- Server, worker and migrations read the URL from the operator's secret `<release>-db-app` (key `uri`); `secrets.databaseURL` isn't needed.
 - The Cluster carries `helm.sh/resource-policy: keep`: `helm uninstall` leaves the database and its volumes. Delete it by hand when you mean to.
 - Backups, monitoring (`spec.monitoring.enablePodMonitor`), affinity and Postgres parameters go into `postgres.cnpg.spec`. Without a backup, the data lives only on the cluster's volumes.
 - `helm template` needs `--api-versions postgresql.cnpg.io/v1/Cluster`; against a cluster without the operator, the chart refuses with that message.
@@ -128,14 +125,14 @@ postgres:
 | Server | `zunft serve`, 2 replicas: UI, API, MCP for laptops, the model endpoint for people's harnesses, the model proxy, MCP and runner API for runs |
 | Worker | `zunft work`, a StatefulSet with 2 replicas: the job queue, the git proxy and dependencies for runs, checks, the outbox. Each keeps its own repo cache, and reads code from it for the server's model tools |
 | Migrations | A Job per release revision: `zunft migrate`. Server and worker wait for it |
-| Mem0 | The memory engine, Zunft's wrapper around Mem0 (`ghcr.io/zunft-org/zunft-mem0`), 2 replicas. It calls the model through Zunft's model proxy; writes are one at a time across replicas (a Postgres advisory lock) |
+| Memory | In the server: Zunft's own table with pgvector, extracted through the model proxy. Nothing extra to run |
 | Presidio | The personal-data check for everything outbound, 2 replicas. Each holds its language models in memory: 768 MiB requested, up to 2 GiB |
 | SearXNG | The web search behind `search_web`, 2 replicas |
 | Database (`postgres.cnpg.enabled`) | Optionally a CloudNativePG cluster with pgvector; see below |
-| Network policies | Mem0, Presidio and SearXNG take requests only from the server; the server's internal port only from Mem0, the worker and agent runs; the worker's only from the server and agent runs |
+| Network policies | Presidio and SearXNG take requests only from the server; the server's internal port only from the worker and agent runs; the worker's only from the server and agent runs |
 | Agent runs (`runs.backend: kubernetes`, the default) | The namespace `zunft-runs` with one Job per run: see [Agent runs in Kubernetes](runs-in-kubernetes.md) |
 
-**High availability.** Server, worker, Mem0, Presidio and SearXNG run 2 replicas each by default (`server.replicas`, `worker.replicas`, `mem0.replicas`, `presidio.replicas`, `searxng.replicas`), spread over nodes where the cluster has several, and a PodDisruptionBudget keeps one of each up while nodes are drained. None of them holds data; everything lives in Postgres. When one is down anyway, Zunft degrades rather than breaks: without Mem0, memory can't be searched or added; without Presidio, every outbound query is refused (the checks fail closed); without SearXNG, `search_web` finds nothing. Runs, reviews and approvals go on.
+**High availability.** Server, worker, Presidio and SearXNG run 2 replicas each by default (`server.replicas`, `worker.replicas`, `presidio.replicas`, `searxng.replicas`), spread over nodes where the cluster has several, and a PodDisruptionBudget keeps one of each up while nodes are drained. None of them holds data; everything lives in Postgres. When one is down anyway, Zunft degrades rather than breaks: without Presidio, every outbound query is refused (the checks fail closed); without SearXNG, `search_web` finds nothing. Runs, reviews and approvals go on.
 
 **Workers and running agent runs.** Workers share nothing but Postgres: the job queue spreads jobs over them, and the git proxy forwards to the remotes, so any worker serves any run. Each worker keeps its own repo cache and fetches a repository when it first needs it; with `worker.repoCache.persistence`, in a volume of its own. A running agent run is watched by one worker, which holds a lease on it. When that worker stops (an upgrade, a drain), it hands the run over and the run goes on; another worker, or the same one restarted, watches it to its end. When a worker dies, its lease lapses after 90 seconds and another worker takes its runs over. The run's transcript notes the handover.
 
@@ -157,7 +154,7 @@ postgres:
 ## Images and tags
 
 - **CI**, on every push and pull request: Go format, vet and all tests (with Postgres in Docker); the web app's type check, lint and build; the chart's lint and rendering; and `make kind-up` on a fresh kind cluster, which checks that the deployed Zunft answers.
-- **Images**, for `main` and version tags: `ghcr.io/zunft-org/zunft`, `zunft-mem0` and `zunft-runner`, tagged `main`, `sha-<commit>` and, for a tag `v0.1.0`, `0.1.0`. The chart's default tag is its `appVersion` (0.1.0), which exists once `v0.1.0` is tagged; until then, set `image.tag: main`.
+- **Images**, for `main` and version tags: `ghcr.io/zunft-org/zunft` and `zunft-runner`, tagged `main`, `sha-<commit>` and, for a tag `v0.1.0`, `0.1.0`. The chart's default tag is its `appVersion` (0.1.0), which exists once `v0.1.0` is tagged; until then, set `image.tag: main`.
 
 Every action is pinned to a commit.
 

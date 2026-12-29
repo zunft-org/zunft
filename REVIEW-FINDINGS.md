@@ -21,9 +21,8 @@ invariant that is kept by hand today.
   verdict + role maps each exist in several copies with subtly different behaviour (file-size
   caps 2/4/64 MB; byte- vs rune-safe truncation; identity-map status). Every one of these
   *has already diverged*, so it's not theoretical.
-- **The layering is mostly honoured, with a few real tears:** `runs` holds a concrete
-  `*jira.Service` in its otherwise hook-driven briefing; `compactor → audit` (for a generic
-  text helper); `cases → agents` (into the composition root, for a struct name).
+- **The layering is mostly honoured, with a few real tears:** `compactor → audit` (for a
+  generic text helper); `cases → agents` (into the composition root, for a struct name).
 - **Machine semantics in English prose:** relation ordering/matching depends on
   `strings.HasPrefix("calls this repository", …)`; the `"auditor:"` detector prefix is a raw
   literal in five packages and one SQL file.
@@ -38,11 +37,6 @@ invariant that is kept by hand today.
 ---
 
 ## 1. Backend — core (`runs`, `agents`, `worker`, `api`, `core`, `live`, `auth`, `config`, `cmd`)
-
-### [HIGH] The runs core hard-couples to Jira for its briefing
-- **File(s):** `internal/runs/runs.go:29,74-87` (the `jira *jira.Service` field, `WithJira`), `internal/runs/briefing.go:121-125,167-186` (`briefIssues`, "step 9d")
-- **Issue:** `internal/runs` is the documented shared core (D107: "the core knows no agent"), and every other thing the core needs from above comes in as a neutral hook (`WithSummaries` interface, `WithReads`/`WithDependencies` function literals). Jira breaks that: the core stores a concrete `*jira.Service`, and the briefing carries Jira-specific logic (issue-ID mention scraping, `get_jira_issue` tool name, `briefingIssueSize`). The next issue tracker (e.g. GitHub issues) forces a change to the shared core.
-- **Suggestion:** Turn it into the same hook style as the rest: `WithIssues(fn func(ctx, title, desc, head string) (text, hint string, err error))` or a tiny interface, implemented in `cmd/zunft/wiring.go` over the Jira service. `runs` then imports no concrete source, and `jira_integration_test.go` moves out of `runs`.
 
 ### [MEDIUM] Two mechanisms write the same worker heartbeat; one is redundant
 - **File(s):** `internal/worker/worker.go:113-127,207-214` (periodic River `HeartbeatArgs` job) vs `:411-424` (the per-process goroutine)
@@ -249,7 +243,7 @@ invariant that is kept by hand today.
 - **Suggestion:** Add the small `{id}` endpoint and query it directly.
 
 ### [LOW] "Sync now" uses a fixed 3 s `setTimeout` instead of reacting to the event
-- **File(s):** `web/src/routes/(app)/settings/sources/+page.svelte:46-54`, `web/src/routes/(app)/knowledge/jira/+page.svelte:121-129`
+- **File(s):** `web/src/routes/(app)/settings/sources/+page.svelte:46-54`
 - **Issue:** SSE already invalidates when the fetch finishes; the fixed timeout both races the real event (double refresh) and is wrong for fetches longer than 3 s. A hand-made polling hack in a codebase that otherwise does live updates properly.
 - **Suggestion:** Rely on SSE; refresh from the mutation's own response instead of a timer.
 
@@ -311,9 +305,9 @@ criticism below is about the things above.
 - **Suggestion:** Collapse onto a named scale: a few semantic text utilities (e.g. `ui-text-caption / ui-text-body / ui-text-lede / ui-text-section` mapped to T-shirt sizes) or tailwind's default scale + one convention ("body = text-sm everywhere, captions = text-xs, lede = 15 px"). The arbitrary values are mostly deliberate (UI atoms clash), but the *repetition of the same chosen values under different spellings* is the drift.
 
 ### [MEDIUM] "Everything is a box": nested borders stack three levels deep
-- **File(s):** `web/src/routes/(app)/guild/capacity/+page.svelte:105-184` (card > card > bordered list), `web/src/routes/(app)/knowledge/jira/+page.svelte:184-241` (Card > `divide-y rounded-lg border` list), `web/src/routes/(app)/settings/sources/+page.svelte:110-193`, `web/src/routes/(app)/tokens/+page.svelte:164-210`
-- **Issue:** The roadmap critique "everything is a box … one level of surface, lines and space instead of borders" still largely holds: a bordered Card contains a bordered list whose rows are divided by lines — three painted edges around one list. It visually doubles the perceived weight of secondary content (the issues list inside the Jira card, the repos table card, the calls cards on capacity).
-- **Suggestion:** Pick one surface per screen: give the card the border, draw its inside rows as plain `hover:bg-muted` rows with `divide-y` only, drop the inner `rounded-lg border` wrapper (in Jira, tokens, sources). Apply the same "one level" rule to the split-view lists, which already do this well.
+- **File(s):** `web/src/routes/(app)/guild/capacity/+page.svelte:105-184` (card > card > bordered list), `web/src/routes/(app)/settings/sources/+page.svelte:110-193`, `web/src/routes/(app)/tokens/+page.svelte:164-210`
+- **Issue:** The roadmap critique "everything is a box … one level of surface, lines and space instead of borders" still largely holds: a bordered Card contains a bordered list whose rows are divided by lines — three painted edges around one list. It visually doubles the perceived weight of secondary content (the repos table card, the calls cards on capacity).
+- **Suggestion:** Pick one surface per screen: give the card the border, draw its inside rows as plain `hover:bg-muted` rows with `divide-y` only, drop the inner `rounded-lg border` wrapper (in tokens, sources). Apply the same "one level" rule to the split-view lists, which already do this well.
 
 ### [MEDIUM] The same "kind → human label" map and the severity maps are re-declared per page (look & feel angle)
 - **File(s):** `web/src/routes/(app)/knowledge/repos/+page.svelte:84-91` and `web/src/routes/(app)/knowledge/repos/[id]/+page.svelte:115-122` (`kindNames`/`kinds` — identical values, two copies); severity tone/dot maps in `work/+page.svelte:464-473`, `knowledge/findings/+page.svelte:106-115`, `repos/[id]/+page.svelte:45-49` (plus the ones listed in section 3)
@@ -321,7 +315,7 @@ criticism below is about the things above.
 - **Suggestion:** One `present.ts`-style module (severity tone/dot/label, kind labels, state tone) as in section 3 — but note the *visual* payoff: finding severity renders identically everywhere.
 
 ### [LOW] Exact time on hover is half-done (the roadmap's "71 places, none has it" is now ~half)
-- **File(s):** `work/+page.svelte:512` and `knowledge/findings/+page.svelte:260-267` and ConfirmQueue set `title={formatDateTime(...)}`; but `guild/capacity/+page.svelte` time cells, the chat list's `shortAge` (`chat/+page.svelte:325`), LiveBand's `timeAgo` text, and the Jira list's `when()` have no `title`
+- **File(s):** `work/+page.svelte:512` and `knowledge/findings/+page.svelte:260-267` and ConfirmQueue set `title={formatDateTime(...)}`; but `guild/capacity/+page.svelte` time cells, the chat list's `shortAge` (`chat/+page.svelte:325`) and LiveBand's `timeAgo` text have no `title`
 - **Issue:** On about half the relative-time cells you get the exact moment on hover, on half you don't — so the behaviour feels arbitrary right where it matters most (waiting times in Work, sync freshness).
 - **Suggestion:** A single `<Ago>`-style component (there is already an `Ago.svelte` for one style) that always sets `datetime` + `title`, and sweep the `shortAge`/`timeAgo` call sites onto it.
 
@@ -346,8 +340,8 @@ criticism below is about the things above.
 - **Suggestion:** Add `o` on Findings (open the finding's case if it has one, else the record page) and To-confirm; keep the hint rows accurate.
 
 ### [LOW] Obscure-but-real feel nits
-- **File(s):** `web/src/routes/(app)/knowledge/repos/[id]/+page.svelte:362-378` (open-findings card shows only title + dot — no severity word, no file:line, and the row isn't clickable to the finding); `web/src/lib/components/runs/Transcript.svelte` (per-role colours are a second, non-token rainbow — sky/violet/amber/emerald — telegraphed nowhere; a legend line above the transcript helps new readers); `web/src/routes/(app)/guild/capacity/+page.svelte:40-41` (`endpointName` returns "Chat" for every non-embeddings row — the "Fact extraction"/"Chat" split reads oddly until you know Mem0 is the only service caller)
-- **Suggestion:** Make the repo page's open-findings rows open `FindingDetail` in place (or link to `…/findings?id=…`), add a tiny transcript legend ("zunft › notes · model › messages · zunft · tool calls"), and label the capacity endpoint column "Endpoint" with the actual endpoint rather than collapsing non-chat to a human word.
+- **File(s):** `web/src/routes/(app)/knowledge/repos/[id]/+page.svelte:362-378` (open-findings card shows only title + dot — no severity word, no file:line, and the row isn't clickable to the finding); `web/src/lib/components/runs/Transcript.svelte` (per-role colours are a second, non-token rainbow — sky/violet/amber/emerald — telegraphed nowhere; a legend line above the transcript helps new readers); `web/src/routes/(app)/guild/capacity/+page.svelte:31-33` (`endpointName` returns "Fact extraction" for the memory service's rows and "Chat" otherwise — the memory caller is the only service caller, so the split is accurate but the embedding/chat labels hide the actual endpoint)
+- **Suggestion:** Make the repo page's open-findings rows open `FindingDetail` in place (or link to `…/findings?id=…`), add a tiny transcript legend ("zunft › notes · model › messages · zunft · tool calls"), and label the capacity endpoint column "Endpoint" with the actual endpoint rather than collapsing non-chat and non-embeddings rows to a human word.
 
 **Suggested "nice-to-have" upgrades, in rough priority (all low-risk, none required):**
 1. Diff syntax colours + QA comment pins and click-to-scroll (MEDIUM above — the flagship).
@@ -359,7 +353,7 @@ criticism below is about the things above.
 
 ---
 
-## 4. Backend — plumbing (`llm`, `runner`, `sandbox`, `gitproxy`, `repocache`, `sources`, `githubapp`, `pulls`, `jira`, `outbox`, `changeset`, `memory`, `egress`, `chat`, `mcpserver`, `coderead`, `web`, `secretbox`, `modeljson`, `relations`, `codeprint`, `fetch`, `catalog`)
+## 4. Backend — plumbing (`llm`, `runner`, `sandbox`, `gitproxy`, `repocache`, `sources`, `githubapp`, `pulls`, `outbox`, `changeset`, `memory`, `egress`, `chat`, `mcpserver`, `coderead`, `web`, `secretbox`, `modeljson`, `relations`, `codeprint`, `fetch`, `catalog`)
 
 ### [MEDIUM] `relations.compute()` rebuilds the entire repository graph on every read — O(repos × modules × repos)
 - **File(s):** `internal/relations/relations.go:229` (compute), called from `Graph` (102), `ForRepo` (117), `Briefing` (147), `Neighbours` (661); the nested module matching loop at `:402-413`
@@ -377,19 +371,19 @@ criticism below is about the things above.
 - **Suggestion:** Named constants with the invariant enforced (a unit test that `releaseBudget < slotLease`), and pass the lease interval as a parameter to `ExpireLLMSlots`/`GetLLMGate` instead of hardcoding `interval '1 minute'` in SQL.
 
 ### [LOW] The text-truncation helper family spans the whole backend (~20 sites, >10 names) — same concept, subtly different semantics
-- **File(s):** `short`/`cut8`: `changeset/changeset.go:198`, `runner/runner.go:316,425`, `outbox/outbox.go:1309`, `audit/audit.go:137`, `briefing/briefing.go:340`, `indexer/summaries.go:859`, `chat/tools.go:179,703`, `pulls/comments.go:332`, `qa/splits.go:521`; `clip`: `jira/client.go:303`, `pulls/checks.go:244`, `chat/chat.go:381`, `outbox/outbox.go:1321`, `cases/timeline.go:236`, `web/search.go:221`; `tail`: `runner/runner.go:631`, `sandbox/sandbox.go:97`; `hint`/`notFound`: `sources/sources.go:176,785` vs `jira/jira.go:102,595` (byte-identical today); `quote`-ish: `outbox/outbox.go:1316`, `chat/tools.go:171`
+- **File(s):** `short`/`cut8`: `changeset/changeset.go:198`, `runner/runner.go:316,425`, `outbox/outbox.go:1309`, `audit/audit.go:137`, `briefing/briefing.go:340`, `indexer/summaries.go:859`, `chat/tools.go:179,703`, `pulls/comments.go:332`, `qa/splits.go:521`; `clip`: `pulls/checks.go:244`, `chat/chat.go:381`, `outbox/outbox.go:1321`, `cases/timeline.go:236`, `web/search.go:221`; `tail`: `runner/runner.go:631`, `sandbox/sandbox.go:97`; `hint`/`notFound`: `sources/sources.go:176,785` (byte-identical today); `quote`-ish: `outbox/outbox.go:1316`, `chat/tools.go:171`
 - **Issue:** Some `clip`s are rune-safe, some byte-safe with UTF-8 correction, some plain index cuts; `short` returns 8 chars in some packages, 7–10 in others; `tail` 4000 hard-coded vs parameterised. A behaviour fix (say, always appending "…") silently misses most copies. (Same disease as the truncation finding in section 2 — this is the cross-repo breadth of it.)
-- **Suggestion:** One small package (e.g. `internal/xtext`) with `Clip`, `Short`, `Tail`, `Hint`; map the call sites onto it. At minimum, unify `hint`/`notFound` between sources and jira, which are identical today.
+- **Suggestion:** One small package (e.g. `internal/xtext`) with `Clip`, `Short`, `Tail`, `Hint`; map the call sites onto it. At minimum, unify `hint`/`notFound` in `sources`, which are byte-identical today.
 
 ### [LOW] Hardcoded `"main"` as the default-branch fallback in source sync
 - **File(s):** `internal/sources/sources.go:586-589`
 - **Issue:** `if branch == "" { branch = "main" }` guesses every git server's default branch. When the listing omits `default_branch` (e.g. a new GitLab project) and the real default is `master`/`trunk`, Zunft pins `refs/heads/main` and every later sync fails, with no knob to correct it.
 - **Suggestion:** Resolve the default lazily (store empty and let `repocache.Sync`/the update path read the remote's `HEAD` via `git ls-remote --symref`) instead of assuming a name.
 
-### [LOW] The fake model is coupled by substring to Mem0's "Memory Extractor" system prompt
-- **File(s):** `internal/llm/fake.go:273`
-- **Issue:** `strings.Contains(system, "Memory Extractor")` makes the scripted fake recognise Mem0's extraction by the pinned `mem0ai` library's prompt wording. If that wording changes on an upgrade, the fake silently returns `{}` and dev/CI memory extraction produces zero facts with no error.
-- **Suggestion:** Zunft controls `mem0/app.py` — pass an explicit marker the fake keys on instead of the upstream prompt text.
+### [LOW] The fake model is coupled by substring to the memory service's extraction prompt
+- **File(s):** `internal/llm/fake.go`, `internal/memory/extract.go`
+- **Issue:** `strings.Contains(system, "Memory Extractor")` makes the scripted fake recognise memory extraction by the prompt's wording. If that wording changes (either engine does), the fake silently returns `{}` and dev/CI memory extraction produces zero facts with no error.
+- **Suggestion:** Pass an explicit marker the fake keys on instead of the prompt text — done after the memory rewrite: the extraction prompt carries `zunft-memory-extract` on its system message, which `internal/llm/fake.go` keys on.
 
 ### [LOW] Two hand-rolled HMAC token derivations from `ZUNFT_SECRET_KEY`; a third pattern for the webhook secret
 - **File(s):** `internal/llm/proxy.go:81-88` (`WorkerToken`, HMAC "zunft worker model calls") and `internal/coderead/remote.go:29-36` (`Token`, HMAC "zunft code reads")
@@ -446,7 +440,7 @@ The docs are in excellent shape: the intro → quickstart → tour ramp is coher
 - **Suggestion:** A one-line disambiguation on the people table too, or rename the run-side tool.
 
 ### [LOW] architecture.md's runtime diagram draws planned sources as live
-- **File(s):** `docs/src/content/docs/project/architecture.md` (diagram lines 26–40: worker arrows to "Jira, GitHub, Mimir, Loki, Kubernetes API" and "Alertmanager ──► zunft server")
+- **File(s):** `docs/src/content/docs/project/architecture.md` (diagram lines 26–40: worker arrows to "GitHub, Mimir, Loki, Kubernetes API" and "Alertmanager ──► zunft server")
 - **Issue:** The caption says these are planned, but the diagram shows them as ordinary arrows; ROADMAP 8b (observability ingestion) is open.
 - **Suggestion:** Mark the planned arrows (dashed or "(planned)") so the diagram matches design.md's status column.
 
@@ -454,12 +448,12 @@ The docs are in excellent shape: the intro → quickstart → tour ramp is coher
 
 **Overall verdict:** a genuinely well-architected, carefully documented codebase — Go backend, SvelteKit SPA, docs — with unusually disciplined design docs (D-numbers), one-place-per-concern kind tables, real concurrency care (Postgres leases/advisory locks, `--force-with-lease`, dead-replica expiry), thorough fakes for every external system, and exceptional "why" comments. None of the findings are correctness bugs in the current code; they are seams that will break or drift silently under the next change.
 
-**Counts:** 7 high · 34 medium · 33 low · 1 note = 75 findings (some group several concrete sites). Section 3a (look & feel) additionally ends with a "nice-to-have" upgrade list.
+**Counts:** 6 high · 34 medium · 33 low · 1 note = 74 findings (some group several concrete sites). Section 3a (look & feel) additionally ends with a "nice-to-have" upgrade list.
 
 **What to fix first** (highest leverage):
 
 1. **The five duplication-with-drift clusters** (backend): slot-starting sweeps, evidence recorders (3 file-size caps today), run-start auditing, ticket creation, and a single truncation helper. Each is already divergent; a new agent/role or evidence field multiplies them.
-2. **The layering tears:** `runs → jira`, `compactor → audit`, `cases → agents`. All three are one-line, low-risk extractions back to the shared core (hook, shared text helper, local deps struct).
+2. **The layering tears:** `compactor → audit`, `cases → agents`. Both are one-line, low-risk extractions back to the shared core (shared text helper, local deps struct).
 3. **The relation-ordering-by-English-string and `"auditor:"`-prefix coupling** — machine semantics living in user-facing prose/literals, silent when they break.
 4. **Frontend:** the Work monolith (extract a `QueueTable` + per-tab components), the unprojected/unconditionally-polled case payload, and the drifted convenience maps (severity/state/verdict, role list, invalidation lists). The `&& true` guards are trivial, do them now. **Look & feel first:** anchor QA's comments on diff lines + syntax-colour the diff (the review moment — the roadmap's own flagship item), then the dark-mode token trap (capacity card breaks when the prepared `.dark` palette is switched on), then ⌘K and exact-time-on-hover; the rest of §3a is cheap polish.
 5. **Docs cleanup:** the module-proxy/"Go version check" leftovers (egress page is a *security* page listing a channel that no longer exists), `zunft-system`, D67 status, and the consults-not-recorded-on-decisions gap. Plus the repo's own `AGENTS.md` still naming consults.
@@ -470,11 +464,11 @@ The docs are in excellent shape: the intro → quickstart → tour ramp is coher
 
 Every finding in this file was fixed in the same working tree. What was done, by area:
 
-**Backend core (§1).** The Jira coupling in `internal/runs` became a `WithIssues` hook implemented in the wiring (`cmd/zunft/wiring.go`); the duplicate worker heartbeat was removed (one mechanism); relation ordering now uses a typed `RelationKindOf` rank instead of matching English sentences; `api.Services` was split from the extra HTTP handlers and `serve()` no longer mutates it; `worker.Deps` validates the agent services at start (and tolerates `RunBackend none`); run-ending was unified behind `endRun`/`endRunDone` (audit + follow-up in one transaction for `Finish`, `Cancel`, `Stop`, `ExpireOverdue`, plus a new `QueueTracked` that audits `run.start` in the one place a run is born); `rand.Read` errors are checked via a shared `randomBytes`; the `submit.go` empty-kinds guard; config parsing derives once and caches; `runs/web.go` split into `webbudget.go`/`weburls.go`/`docs.go` with a multi-row insert and an immutable docs list; the handover trim is rune-safe; API kind-dispatch was centralized.
+**Backend core (§1).** The duplicate worker heartbeat was removed (one mechanism); relation ordering now uses a typed `RelationKindOf` rank instead of matching English sentences; `api.Services` was split from the extra HTTP handlers and `serve()` no longer mutates it; `worker.Deps` validates the agent services at start (and tolerates `RunBackend none`); run-ending was unified behind `endRun`/`endRunDone` (audit + follow-up in one transaction for `Finish`, `Cancel`, `Stop`, `ExpireOverdue`, plus a new `QueueTracked` that audits `run.start` in the one place a run is born); `rand.Read` errors are checked via a shared `randomBytes`; the `submit.go` empty-kinds guard; config parsing derives once and caches; `runs/web.go` split into `webbudget.go`/`weburls.go`/`docs.go` with a multi-row insert and an immutable docs list; the handover trim is rune-safe; API kind-dispatch was centralized. (The Jira integration itself is gone — the whole feature was removed after this review.)
 
 **Backend agents (§2).** The slot-starting sweeps (Indexer/Auditor/Compactor) became one `internal/runslots.Fill` loop; the four evidence-recorder closures became shared `repocache.Lines`/`FindQuote` with one `MaxEvidenceFile` cap; `audit.Snippet` moved to `internal/quote` and the compactor→audit import is gone; `internal/cases` no longer imports the composition root; `"auditor:"` is now `findings.DetectorPrefix`/`Category` with named judgement-status constants and `SeverityRank`; evidence is unmarshaled into `findings.Evidence` everywhere; `briefCompaction` reuses `Findings.Kept`; run starts audit via `runs.QueueTracked`; ticket creation is one `engineer.MakeTicket`; `workItemFrom` no longer fetches the ticket's own PR twice; `BranchPrefix` and a named chain-walk constant replaced magic strings; truncation helpers consolidated into `internal/xtext` (`Short`/`Clip`/`ClipBytes`/`Tail`/`BriefingCap`); the sandbox layout is exported from `internal/sandbox` and used by the agents (incl. the slash-less prefix quirk the tests lock in); common briefing variables go through one `xtext.SetCommonBriefVars`.
 
-**Backend plumbing (§4).** The repository graph is no longer rebuilt per read (cache invalidated on writes); `codeprint.Overlap` refreshes into a snapshot instead of holding a mutex across the scan; the LLM gate's lease/expiry/polling got named constants (with a `releaseBudget < slotLease` test); source sync no longer guesses `"main"` — the default branch resolves lazily from the clone's HEAD and is written back to the row (`repocache` + `worker`); the fake model keys on a Zunft-controlled marker added to `mem0/app.py`; the two HMAC derivations share `secretbox.Derive`; the truncation helpers across changeset/runner/outbox/chat/pulls/jira/cases/web/sandbox now use `internal/xtext`; two small API endpoints were added (`GET /api/dependency-requests/{id}`, `?repo=` on `/api/findings`) and the API schema + TS types were regenerated.
+**Backend plumbing (§4).** The repository graph is no longer rebuilt per read (cache invalidated on writes); `codeprint.Overlap` refreshes into a snapshot instead of holding a mutex across the scan; the LLM gate's lease/expiry/polling got named constants (with a `releaseBudget < slotLease` test); source sync no longer guesses `"main"` — the default branch resolves lazily from the clone's HEAD and is written back to the row (`repocache` + `worker`); the two HMAC derivations share `secretbox.Derive`; the truncation helpers across changeset/runner/outbox/chat/pulls/cases/web/sandbox now use `internal/xtext`; two small API endpoints were added (`GET /api/dependency-requests/{id}`, `?repo=` on `/api/findings`) and the API schema + TS types were regenerated.
 
 **Frontend (§3, §3a).** Dead `&& true` guards removed; the agent-role list is one source (`agents.ts` `isAgentRole`); the severity/state/verdict maps live in one `present.ts` and render identically everywhere (including the previously-divergent medium dot); the A/R hints only show for decisions that bind the keys and `o` was added to Findings; the Findings page keeps its tab and selection in the address; mutation invalidation goes through one `invalidate` helper; polling is gated (a closed case no longer refetches its detail forever); the repo page fetches one repo's findings server-side; the dependency-request page uses its new `{id}` endpoint; `Segmented` got arrow-key/Home/End support; the dead `counts.findings` getter is gone; `HintButton` no longer nests a tooltip provider; the LiveBand clambers its slot meter; the `wide()` breakpoint lives once; `ReviewSection`'s cast is gone; `live.ts` keysByTable is additionally guarded by a test against every query-key prefix the app creates; **Work's four queues were extracted into a shared `QueueTable`**; the empty-Work onboarding strip, a **⌘K command palette**, a **dark-mode toggle** (with the capacity card's band fixed to a stable `bg-band`), and **QA-comment pins in the diff** were added.
 
@@ -491,7 +485,7 @@ Every finding in this file was fixed in the same working tree. What was done, by
 
 **Deliberately left open (transparent, not forgotten):**
 - A full typographic re-scale (the many arbitrary `text-[13px]`-style values) was **not** swept — it is a large, taste-dependent design change; the shared components now use one source for the important maps instead.
-- The "everything is a box" nesting on some cards (Jira/tokens/sources) and the run/decision **exit animations** and the live-band failure flash remain as design directions from §3a's nice-to-have list; they are tracked there.
+- The "everything is a box" nesting on some cards (tokens/sources) and the run/decision **exit animations** and the live-band failure flash remain as design directions from §3a's nice-to-have list; they are tracked there.
 - The API `/api/cases` payload keeps its current shape (a server-side summary projection was scoped out; polling is gated instead).
 - Nothing was committed: the working tree holds all changes (plus the untracked `REVIEW-FINDINGS.md`). `AGENTS.md` is gitignored in this repo, so its content fix lives in the working tree only — you may want to track it.
 - The dev stack (`dev-api` on :8070, `dev-web` on :5175, and the Compose services) is left running so you can look at the UI; `make dev-stop` stops it.

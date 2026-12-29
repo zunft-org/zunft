@@ -37,7 +37,7 @@ Each kind of run has a time limit and a token budget ([configuration](../referen
 | Destination | How | What it allows |
 |---|---|---|
 | Your model | Zunft's [model proxy](model-proxy.md) | Chat and embeddings, within the run's token budget and the shared concurrency limit |
-| Zunft's tools | MCP at `/run/mcp` | The role's tools only: briefing, memory, repository summaries, Jira, web, submit |
+| Zunft's tools | MCP at `/run/mcp` | The role's tools only: briefing, memory, repository summaries, web, submit |
 | The code | The read-only git proxy | Fetches of the run's repository and the related repositories its briefing names; nothing else |
 | The internet | Only through Zunft's [web tools](egress.md#web-tools-for-agents) | Checked search queries and pages, with a budget per run |
 | Anything else | | Nothing: no internet, no cluster, no service account token |

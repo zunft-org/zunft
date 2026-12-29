@@ -1,6 +1,6 @@
 ---
 title: A 30-minute tour
-description: Memory, OpenCode on your laptop through Zunft, a QA review, an Engineer task, the chat, the web tools and Jira, step by step on your laptop.
+description: Memory, OpenCode on your laptop through Zunft, a QA review, an Engineer task, the chat and the web tools, step by step on your laptop.
 ---
 
 A walkthrough of what works today, in about 30 minutes. You play two engineers, Lena and Jonas, share something the team should know, let OpenCode use the team's memory through Zunft, let Zunft's agents review a change and implement a task, and ask the chat about the code. Everything runs on your laptop, and nothing leaves it; only the model can run elsewhere, on a machine of your own.
@@ -9,7 +9,7 @@ You need Go 1.27, Node, Docker and Ollama, on the laptop or on a machine with a 
 
 ## 1. Start Zunft
 
-Zunft's memory runs on Mem0, which needs a model. On a laptop, that's Ollama with two small models (about 4.5 GB):
+Zunft's memory needs a model: text from tools and agents is turned into facts by the model's extraction, through the model proxy. On a laptop, that's Ollama with two small models (about 4.5 GB):
 
 ```sh
 brew install ollama
@@ -25,7 +25,7 @@ Pull the two models there instead, and before you start Zunft, copy `deploy/dev.
 Then start Zunft:
 
 ```sh
-make dev-services   # Postgres, Keycloak, Mem0, Presidio and SearXNG in Docker (the first run builds Mem0 and pulls about 1.2 GB)
+make dev-services   # Postgres, Keycloak, Presidio and SearXNG in Docker (the first run pulls about 1.2 GB)
 make dev-api        # terminal 1: server and worker on :8070
 make dev-web        # terminal 2: the UI on http://localhost:5175
 ```
@@ -118,9 +118,9 @@ To keep your tool's model on Ollama and give it Zunft's tools as an MCP server i
 opencode run "Propose this to Zunft's team memory: billing-api is never deployed on Fridays, and its staging database is reset every Sunday night."
 ```
 
-This takes longer, up to two minutes on a laptop: Mem0 has the model extract the facts from what the model proposes. It may split the text into several entries, or rephrase it.
+This takes longer, up to two minutes on a laptop: Zunft sends what the model proposes through the model's extraction (a call through the model proxy), which turns it into facts. It may split the text into several entries, or rephrase it.
 
-As Jonas, **Work › To confirm** shows what Mem0 extracted, proposed by Lena, with the source *Zunft's model endpoint*. Confirm or reject it. Until someone confirms it, no agent or tool relies on it.
+As Jonas, **Work › To confirm** shows what the extraction found, proposed by Lena, with the source *Zunft's model endpoint*. Confirm or reject it. Until someone confirms it, no agent or tool relies on it.
 
 ## 8. Revoke the token
 
@@ -178,22 +178,12 @@ Agents in runs can search the web (`search_web`), search public code on Sourcegr
 
 On a laptop, the web search runs on SearXNG with DuckDuckGo, which answers automated queries with a CAPTCHA after a few dozen; then `search_web` finds nothing for a while. If that happens too often in production, the Brave Search API is built in as the alternative (D70).
 
-## 13. Connect Jira
-
-`deploy/dev.env` starts a fake Jira Data Center with a made-up project, *Payments* (`PAY`), with issues about billing-api and ledger-api.
-
-1. In **Knowledge → Jira**, connect a project: server `http://localhost:8071/fake-jira`, key `PAY`, any token; leave *Read issues finished since* a year back, which reads all of them.
-2. The worker reads its 19 issues within seconds. Search them, e.g. *double postings*, and open one to see it as agents read it.
-3. Agents find them with `search_jira` and `get_jira_issue`, in runs, in OpenCode on your laptop and in the chat. `PAY-101` in a web search is now refused as an internal name.
-4. Within 5 minutes the local model reads the finished issues and proposes what's worth keeping. The facts wait in **Work › To confirm**, each with its issue as the source; confirm them as Jonas. With `qwen3.5:4b` this takes a few minutes, and the facts are rougher than with a larger model.
-5. Ask OpenCode for a briefing on an issue: `get_briefing` with ticket `PAY-117`.
-
 ## Look around
 
 - **Settings → Audit log** lists every step above: who proposed, confirmed or shared what, and which tokens were created and revoked.
 - **Work** shows what waits for you inside each case, what each agent is doing right now, every open case by stage, and what ended this week.
 - **Chat** keeps Lena's chats, the one asked in last first.
-- **Guild → Model capacity** shows how many model calls Zunft allows at once, and every call Mem0, the agents, OpenCode and the chat made through Zunft's model proxy: how long it waited, how long it took, and how many tokens it used. People's calls are grouped as *People's harnesses* and *People's chats*, never by name.
+- **Guild → Model capacity** shows how many model calls Zunft allows at once, and every call memory's extraction, the agents, OpenCode and the chat made through Zunft's model proxy: how long it waited, how long it took, and how many tokens it used. People's calls are grouped as *People's harnesses* and *People's chats*, never by name.
 - **Guild → Runs** lists every agent run, with its status, duration and tokens, and each run's transcript.
 
 ## Start over
@@ -202,7 +192,7 @@ On a laptop, the web search runs on SearXNG with DuckDuckGo, which answers autom
 make reset-db   # deletes all local Zunft data
 ```
 
-Then restart `make dev-api`; it sets up the empty database again. Mem0 is restarted with an empty memory; Keycloak's users stay.
+Then restart `make dev-api`; it sets up the empty database again. Memory starts empty; Keycloak's users stay.
 
 When you're done for the day, stop `make dev-api` and `make dev-web`, then run `make dev-stop`: it stops the services in Docker and keeps all data, and `make dev-services` starts them again.
 
@@ -210,7 +200,7 @@ To start over with something for Zunft to work on, stop `make dev-api` and run `
 
 ## Good to know
 
-- `qwen3.5:4b` is enough to test the flows, not to judge answer quality or how well Mem0 extracts facts. A larger model on [another machine](../guides/model.md#ollama-on-another-machine) shows more. In production, Zunft's model proxy calls your internal model gateway, and your OpenCode reaches the model through Zunft.
+- `qwen3.5:4b` is enough to test the flows, not to judge answer quality or how well the extraction turns text into facts. A larger model on [another machine](../guides/model.md#ollama-on-another-machine) shows more. In production, Zunft's model proxy calls your internal model gateway, and your OpenCode reaches the model through Zunft.
 - OpenCode's `model` block pins the tool to Zunft, so it never falls back to an external provider.
 - `reasoning_effort: none` (OpenCode's `body`) turns off the model's thinking; through Zunft it reaches the model unchanged. With thinking on, the 4B model is several times slower.
 - Without Ollama, `ZUNFT_LLM_URL=fake make dev-api` runs Zunft on a scripted fake model: memory works (stored as written), OpenCode and the chat get scripted answers. Run `make reset-db` when switching between the fake and a real model, since their embeddings don't mix.

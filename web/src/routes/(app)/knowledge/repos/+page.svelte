@@ -139,7 +139,7 @@
 {:else}
 	<PageHeader
 		title="Repositories"
-		description="Every repository from your git servers, summarised by the Indexer, with the services in it and what Jira and the team taught it."
+		description="Every repository from your git servers, summarised by the Indexer, with the services in it and what your team taught it."
 	>
 		{#snippet actions()}
 			<Segmented label="Show" value={view} onchange={show} items={views} />

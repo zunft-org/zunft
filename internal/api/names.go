@@ -27,7 +27,7 @@ func registerNames(a huma.API, s *server) {
 	register(a, huma.Operation{
 		OperationID: "list-internal-names", Method: http.MethodGet, Path: "/api/internal-names",
 		Summary:     "Internal names no outbound query may contain",
-		Description: "Names added by hand, and those Zunft derives: repositories, services, Jira projects, people, email domains, hosts. Names made of ordinary words are refused as code writes them; as plain words the judge decides (D79).",
+		Description: "Names added by hand, and those Zunft derives: repositories, services, people, email domains, hosts. Names made of ordinary words are refused as code writes them; as plain words the judge decides (D79).",
 		Tags:        tags, Security: sessionOnly,
 	}, func(ctx context.Context, _ *struct{}) (*Out[[]egress.Term], error) {
 		if _, err := requireUser(ctx); err != nil {
@@ -62,7 +62,7 @@ func registerNames(a huma.API, s *server) {
 	register(a, huma.Operation{
 		OperationID: "set-internal-name-kind", Method: http.MethodPut, Path: "/api/internal-names/kind",
 		Summary:     "Choose whether an internal name counts as ordinary words or as distinctive",
-		Description: "Hosts, email domains, people's names and issue keys are always distinctive.",
+		Description: "Hosts, email domains, people's names and image registries are always distinctive.",
 		Tags:        tags, Security: sessionOnly,
 	}, func(ctx context.Context, in *NameKindBody) (*Out[egress.Term], error) {
 		u, err := requireUser(ctx)

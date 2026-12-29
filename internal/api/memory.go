@@ -67,6 +67,17 @@ type ApprovalsSummary struct {
 	Designs int `json:"designs"`
 }
 
+// DecisionListInput is the automation feed's filter: one kind, or the whole machine's work.
+type DecisionListInput struct {
+	Kind  string `query:"kind" enum:"confirmed,retired,renewed" doc:"The feed's filter; empty shows every kind"`
+	Limit int    `query:"limit" minimum:"1" maximum:"100" default:"50"`
+}
+
+// DecisionPath names one automation row, to undo.
+type DecisionPath struct {
+	ID uuid.UUID `path:"id" format:"uuid"`
+}
+
 func registerMemory(a huma.API, s *server) {
 	tags := []string{"Memory"}
 
@@ -157,6 +168,29 @@ func registerMemory(a huma.API, s *server) {
 			return nil, err
 		}
 		return nil, s.memory.Delete(ctx, u, in.ID)
+	})
+
+	register(a, huma.Operation{
+		OperationID: "list-decisions", Method: http.MethodGet, Path: "/api/memory/decisions",
+		Summary: "Memory's automation feed", Description: "What the machine confirmed, renewed or retired on its own, newest first, each with its evidence and a way back.",
+		Tags: tags, Security: sessionOnly,
+	}, func(ctx context.Context, in *DecisionListInput) (*Out[[]memory.Decision], error) {
+		if _, err := requireUser(ctx); err != nil {
+			return nil, err
+		}
+		return out(s.memory.ListDecisions(ctx, in.Kind, in.Limit))
+	})
+
+	register(a, huma.Operation{
+		OperationID: "undo-decision", Method: http.MethodPost, Path: "/api/memory/decisions/{id}/undo",
+		Summary: "Undo a machine decision", Description: "An auto-confirm goes back to review, an auto-retire is restored. The automation stays auditable.",
+		Tags: tags, Security: sessionOnly,
+	}, func(ctx context.Context, in *DecisionPath) (*Out[memory.Decision], error) {
+		u, err := requireUser(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return out(s.memory.UndoDecision(ctx, u, in.ID))
 	})
 
 	register(a, huma.Operation{

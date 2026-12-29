@@ -28,7 +28,6 @@ import (
 	"zunft/internal/fixer"
 	"zunft/internal/gitauth"
 	"zunft/internal/indexer"
-	"zunft/internal/jira"
 	"zunft/internal/llm"
 	"zunft/internal/memory"
 	"zunft/internal/outbox"
@@ -55,10 +54,6 @@ type Deps struct {
 	GitAuth gitauth.Lookup
 	// Sources lists git servers' repositories (D77); nil: no sources.
 	Sources *sources.Service
-	// Jira polls the connected Jira projects (step 9d); nil: no Jira. JiraLearner reads their
-	// finished issues for knowledge worth keeping; nil: it doesn't.
-	Jira        *jira.Service
-	JiraLearner *jira.Learner
 	// Cache is the repo cache, fetched every RepoSyncInterval; AfterSync runs after each fetch.
 	Cache            *repocache.Cache
 	RepoSyncInterval time.Duration
@@ -293,15 +288,6 @@ func New(pool *pgxpool.Pool, d Deps) (*river.Client[pgx.Tx], error) {
 		river.AddWorker(workers, &sourceSyncWorker{sources: d.Sources, log: d.Log})
 		river.AddWorker(workers, &appSyncWorker{sources: d.Sources, log: d.Log})
 		periodic = append(periodic, recurringJob(15*time.Minute, func() river.JobArgs { return SourceSyncArgs{} }))
-	}
-	if d.Jira != nil {
-		// Every 5 minutes (D35): Jira may not send webhooks.
-		river.AddWorker(workers, &jiraSyncWorker{jira: d.Jira, log: d.Log})
-		periodic = append(periodic, recurringJob(5*time.Minute, func() river.JobArgs { return JiraSyncArgs{} }))
-	}
-	if d.JiraLearner != nil {
-		river.AddWorker(workers, &jiraLearnWorker{learner: d.JiraLearner, log: d.Log})
-		periodic = append(periodic, recurringJob(5*time.Minute, func() river.JobArgs { return JiraLearnArgs{} }))
 	}
 	if d.Runs != nil && d.Cache != nil {
 		river.AddWorker(workers, &repoSyncWorker{runs: d.Runs, cache: d.Cache, after: d.AfterSync, log: d.Log})

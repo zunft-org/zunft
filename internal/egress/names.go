@@ -23,7 +23,7 @@ import (
 type Term struct {
 	ID     *uuid.UUID `json:"id" doc:"Set for names added by hand"`
 	Text   string     `json:"text"`
-	Source string     `json:"source" enum:"manual,repository,person,email domain,git host,service,image registry,jira,issue key"`
+	Source string     `json:"source" enum:"manual,repository,person,email domain,git host,service,image registry"`
 	// Ordinary: the name is made of ordinary words (Ledger, cluster-management). It's refused in
 	// the forms code writes it (billing-api, billing_api, billingApi, billingapi) and spelt out
 	// or split up; as plain words, "ledger" or "billing api", the judge decides from the context
@@ -31,17 +31,13 @@ type Term struct {
 	Ordinary bool `json:"ordinary"`
 	// Chosen: an engineer chose the kind; otherwise Zunft did, from its word lists.
 	Chosen bool `json:"chosen"`
-	// Fixed: always distinctive, whatever its words: hosts, email domains, people, issue keys.
+	// Fixed: always distinctive, whatever its words: hosts, email domains, people.
 	Fixed bool `json:"fixed"`
 }
 
-// An issue key term is a Jira project's key: it matches the project's issue keys (PAY-123),
-// not the word on its own, which is often a plain one (PAY, OPS).
-const issueKeySource = "issue key"
-
 // fixedSources are always distinctive: hosts and domains aren't words, and people's names are
 // personal data.
-var fixedSources = map[string]bool{"person": true, "email domain": true, "git host": true, "image registry": true, issueKeySource: true}
+var fixedSources = map[string]bool{"person": true, "email domain": true, "git host": true, "image registry": true}
 
 // Match returns the first term the text contains in a form that's always refused: a distinctive
 // name in any spelling, ignoring case and punctuation ("Billing API" matches the repository
@@ -75,13 +71,6 @@ func scan(terms []Term, text string) (Term, bool, []Term) {
 	folded := strings.ToLower(fold(text))
 	var mentions []Term
 	for _, term := range terms {
-		if term.Source == issueKeySource {
-			re, err := regexp.Compile(`(?i)(^|[^\p{L}\p{N}])` + regexp.QuoteMeta(term.Text) + `[-_‐‑–][0-9]+`)
-			if err == nil && re.MatchString(folded) {
-				return term, true, nil
-			}
-			continue
-		}
 		nt := normalize(term.Text)
 		if nt == "" {
 			continue
@@ -241,24 +230,6 @@ func (s *Store) load(ctx context.Context) ([]Term, error) {
 			add(host, "image registry", nil, 4)
 		}
 	}
-	// Jira: the servers, projects and components, and the projects' issue keys.
-	projects, err := s.q.ListJiraNames(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for _, p := range projects {
-		if u, err := url.Parse(p.Url); err == nil && u.Hostname() != "" {
-			add(u.Hostname(), "jira", nil, 4)
-		}
-		add(p.Name, "jira", nil, 4)
-		for _, c := range p.Components {
-			add(c, "jira", nil, 4)
-		}
-		if !seen["issue key "+p.ProjectKey] {
-			seen["issue key "+p.ProjectKey] = true
-			terms = append(terms, Term{Text: p.ProjectKey, Source: issueKeySource})
-		}
-	}
 	users, err := s.q.ListUserNames(ctx)
 	if err != nil {
 		return nil, err
@@ -298,19 +269,19 @@ func (s *Store) load(ctx context.Context) ([]Term, error) {
 }
 
 // SetKind records an engineer's choice of a name's kind: ordinary words or distinctive (D79); nil
-// gives the choice back to Zunft. Hosts, email domains, people and issue keys stay distinctive.
+// gives the choice back to Zunft. Hosts, email domains and people stay distinctive.
 func (s *Store) SetKind(ctx context.Context, by core.User, text string, ordinary *bool) (Term, error) {
 	terms, err := s.load(ctx)
 	if err != nil {
 		return Term{}, err
 	}
 	key := normalize(text)
-	i := slices.IndexFunc(terms, func(t Term) bool { return normalize(t.Text) == key && t.Source != issueKeySource })
+	i := slices.IndexFunc(terms, func(t Term) bool { return normalize(t.Text) == key })
 	switch {
 	case key == "" || i < 0:
 		return Term{}, core.ErrNotFound
 	case terms[i].Fixed:
-		return Term{}, core.Invalid(fmt.Sprintf("%s is always distinctive: hosts, email domains, people's names and issue keys aren't ordinary words.", terms[i].Text))
+		return Term{}, core.Invalid(fmt.Sprintf("%s is always distinctive: hosts, email domains and people's names aren't ordinary words.", terms[i].Text))
 	}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
@@ -332,7 +303,7 @@ func (s *Store) SetKind(ctx context.Context, by core.User, text string, ordinary
 		return Term{}, err
 	}
 	for _, t := range terms {
-		if normalize(t.Text) == key && t.Source != issueKeySource {
+		if normalize(t.Text) == key {
 			return t, nil
 		}
 	}

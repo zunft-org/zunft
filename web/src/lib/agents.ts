@@ -28,8 +28,8 @@ export const agents: Agent[] = [
 		icon: BookOpen,
 		bg: 'bg-agent-indexer',
 		text: 'text-agent-indexer',
-		does: 'Reads repositories and writes their summaries, finds the services in them, and learns facts from finished Jira issues.',
-		starts: 'when a repository changes, and for each finished Jira issue'
+		does: 'Reads repositories and writes their summaries, finds the services in them, and learns facts for the guild.',
+		starts: 'when a repository changes, and after every run'
 	},
 	{
 		role: 'auditor',

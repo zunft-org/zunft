@@ -25,7 +25,6 @@ import (
 	"zunft/internal/engineer"
 	"zunft/internal/findings"
 	"zunft/internal/indexer"
-	"zunft/internal/jira"
 	"zunft/internal/llm"
 	"zunft/internal/memory"
 	"zunft/internal/outbox"
@@ -89,7 +88,6 @@ type server struct {
 	planner   *compactor.Planner
 	findings  *findings.Store
 	sources   *sources.Service
-	jira      *jira.Service
 	cases     *cases.Service
 	chat      *chat.Store
 	threads   *chat.Threads
@@ -120,8 +118,6 @@ type Services struct {
 	Findings *findings.Store
 	// Sources: git servers whose repositories Zunft reads (D77).
 	Sources *sources.Service
-	// Jira: Jira projects whose issues Zunft reads (step 9d).
-	Jira *jira.Service
 	// Cases: pieces of work from their trigger to done (D101).
 	Cases *cases.Service
 	// Chat: what the chat keeps (D116), here the cases the model suggested to people.
@@ -170,8 +166,8 @@ func requireUser(ctx context.Context) (core.User, error) {
 type Status struct {
 	Version string            `json:"version"`
 	Worker  core.WorkerStatus `json:"worker"`
-	// MemoryEngine is false when Zunft can't reach Mem0: memory can't be added or searched.
-	MemoryEngine bool `json:"memoryEngine"`
+	// MemoryReady is false before the model is wired: memory can't be added or searched.
+	MemoryReady bool `json:"memoryReady"`
 	// ContextWindow is the internal model's context window in tokens, for the configuration of a
 	// harness that uses the model through Zunft (D116).
 	ContextWindow int `json:"contextWindow"`
@@ -185,7 +181,7 @@ type AuditInput struct {
 // Register adds all operations.
 func Register(a huma.API, svc Services) {
 	a.UseMiddleware(requireSession(a))
-	s := &server{core: svc.Core, log: svc.Log, memory: svc.Memory, capacity: svc.Capacity, runs: svc.Runs, names: svc.Names, outbox: svc.Outbox, catalog: svc.Catalog, links: svc.Relations, indexer: svc.Indexer, audit: svc.Audit, compactor: svc.Compactor, architect: svc.Architect, engineer: svc.Engineer, qa: svc.QA, deps: svc.Dependencies, planner: svc.Planner, findings: svc.Findings, sources: svc.Sources, jira: svc.Jira, cases: svc.Cases, chat: svc.Chat, threads: svc.Threads, repoSync: svc.RepoSync, startFixes: svc.StartFixes, sm: svc.Sessions, version: svc.Version, contextWindow: svc.ContextWindow}
+	s := &server{core: svc.Core, log: svc.Log, memory: svc.Memory, capacity: svc.Capacity, runs: svc.Runs, names: svc.Names, outbox: svc.Outbox, catalog: svc.Catalog, links: svc.Relations, indexer: svc.Indexer, audit: svc.Audit, compactor: svc.Compactor, architect: svc.Architect, engineer: svc.Engineer, qa: svc.QA, deps: svc.Dependencies, planner: svc.Planner, findings: svc.Findings, sources: svc.Sources, cases: svc.Cases, chat: svc.Chat, threads: svc.Threads, repoSync: svc.RepoSync, startFixes: svc.StartFixes, sm: svc.Sessions, version: svc.Version, contextWindow: svc.ContextWindow}
 	registerMemory(a, s)
 	registerRefusals(a, s)
 	registerTokens(a, s)
@@ -200,7 +196,6 @@ func Register(a huma.API, svc Services) {
 	registerCases(a, s)
 	registerDesigns(a, s)
 	registerSources(a, s)
-	registerJira(a, s)
 	registerAudits(a, s)
 	registerSummaries(a, s)
 	registerCatalogOverview(a, s)
@@ -235,7 +230,7 @@ func Register(a huma.API, svc Services) {
 
 	register(a, huma.Operation{
 		OperationID: "get-status", Method: http.MethodGet, Path: "/api/status",
-		Summary: "Server version, and whether the worker and the memory engine are running", Tags: []string{"System"}, Security: sessionOnly,
+		Summary: "Server version, and whether the worker and memory are ready", Tags: []string{"System"}, Security: sessionOnly,
 	}, func(ctx context.Context, _ *struct{}) (*Out[Status], error) {
 		if _, err := requireUser(ctx); err != nil {
 			return nil, err
@@ -244,7 +239,7 @@ func Register(a huma.API, svc Services) {
 		if err != nil {
 			return nil, err
 		}
-		return &Out[Status]{Body: Status{Version: s.version, Worker: w, MemoryEngine: s.memory.EngineReachable(ctx), ContextWindow: s.contextWindow}}, nil
+		return &Out[Status]{Body: Status{Version: s.version, Worker: w, MemoryReady: s.memory.Ready(), ContextWindow: s.contextWindow}}, nil
 	})
 
 	register(a, huma.Operation{

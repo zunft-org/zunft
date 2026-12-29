@@ -1,9 +1,9 @@
 ---
 title: Connect your laptop
-description: Give your OpenCode the team's memory, every repository's summary and code, briefings and Jira - through Zunft's model endpoint, or as an MCP server.
+description: Give your OpenCode the team's memory, every repository's summary and code, and briefings - through Zunft's model endpoint, or as an MCP server.
 ---
 
-Your own coding agent can use what Zunft knows: the team's memory, every repository's summary and code, the service catalog, briefings for a task, and Jira. There are two ways to connect it, both with a personal token:
+Your own coding agent can use what Zunft knows: the team's memory, every repository's summary and code, the service catalog, and briefings for a task. There are two ways to connect it, both with a personal token:
 
 | | With the model (recommended) | Tools only, over MCP |
 |---|---|---|
@@ -125,18 +125,17 @@ With the model, the tools' names start with `zunft_`, so none is mistaken for on
 
 | Tool | What it does | With the model | Over MCP |
 |---|---|:-:|:-:|
-| `get_briefing` | A start for a task, a Jira issue, a repository or a service: the services involved with owners and dependencies, the repository's guidelines, related memory, open findings | ✓ | ✓ |
+| `get_briefing` | A start for a task, a repository or a service: the services involved with owners and dependencies, the repository's guidelines, related memory, open findings | ✓ | ✓ |
 | `search_memory` | Searches your personal memory and the team's confirmed entries | ✓ | ✓ |
 | `propose_memory` | Remembers a fact: personal by default (usable at once), or proposed to the team (used once another engineer confirms it) | ✓ | ✓ |
 | `get_memory` | One entry, with where it came from and who reviewed it | | ✓ |
 | `search_repos`, `get_repo_summary` | Finds the team's repositories by what they do (through the model, all of them without words), and reads Zunft's summary of one | ✓ | ✓ |
 | `list_files`, `read_file`, `search_code` | Reads the code of any repository Zunft knows, at its default branch: a directory, a file's lines (400 a call), the lines that match a pattern (60 a call), in one repository or in all of them, limited to files by name (`go.mod`, `*.proto`). For repositories you haven't cloned | ✓ | |
 | `get_service` | One service's catalog entry | ✓ | ✓ |
-| `search_jira`, `get_jira_issue` | Finds issues in the connected Jira projects, and reads one | ✓ | ✓ |
 | `suggest_case` | Suggests a case: a change Zunft's agents would plan and implement. You get a link and open it yourself | ✓ | |
 | `get_case` | A case's current state: column, status, stage summaries, tickets and gates, by its id or its first 8 characters | | ✓ |
 
-Zunft tells the model when to use them: get the briefing before starting a task, look the company's own things up instead of guessing, propose a fact when it learns something worth keeping, and never store secrets or personal data. With the model, Jira's tools are on offer only while a Jira project is connected. All tools, including the agents': [Tools](../reference/mcp-tools.md).
+Zunft tells the model when to use them: get the briefing before starting a task, look the company's own things up instead of guessing, propose a fact when it learns something worth keeping, and never store secrets or personal data. All tools, including the agents': [Tools](../reference/mcp-tools.md).
 
 ## Keep everything internal
 

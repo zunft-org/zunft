@@ -37,11 +37,11 @@ runs:
 
 **Fetch sandboxes,** which install the dependencies a run asked for ([how](../concepts/runs.md#dependencies-on-request)), run in the same namespace, labelled `app.kubernetes.io/name=zunft-fetch`. They may reach the internet, but not the cluster's own networks or the cloud's metadata address (`runs.fetch.egressExcept`).
 
-Agent runs only propose: they hold no credentials for GitHub, Jira or anything else, and every write waits for an engineer's ack in the outbox.
+Agent runs only propose: they hold no credentials for GitHub or anything else, and every write waits for an engineer's ack in the outbox.
 
 **The runner checks its sandbox too.** Before anything else, it tries to connect to a public address (`ZUNFT_RUN_ISOLATION_PROBE`, `1.1.1.1:443`; nothing is sent). It goes on only once that fails, and refuses the run if the internet is still reachable after 30 seconds: "the sandbox reaches the internet … the run doesn't start". So a cluster that doesn't enforce the policy shows up as failed runs, not as runs with the internet. The wait matters too: some policy engines (kind's among them) let a new pod's first connections through until they know the pod.
 
-To check the isolation by hand once after installing, run `deploy/kind/check-runs.sh` with access to the cluster. It starts a pod labelled like a run pod in the runs' namespace, waits a moment, and tries the internet, Mem0 and Zunft's internal port:
+To check the isolation by hand once after installing, run `deploy/kind/check-runs.sh` with access to the cluster. It starts a pod labelled like a run pod in the runs' namespace, waits a moment, and tries the internet and Zunft's internal port:
 
 ```sh
 KUBE_CONTEXT=my-cluster RUNS_NAMESPACE=zunft-runs ZUNFT_NAMESPACE=zunft RELEASE=zunft sh deploy/kind/check-runs.sh

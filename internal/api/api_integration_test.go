@@ -74,7 +74,7 @@ func newServer(t *testing.T) *server {
 	r.Use(sm.LoadAndSave, auth.Middleware(sm, c, slog.Default()))
 	r.Post("/test/login", func(_ http.ResponseWriter, r *http.Request) { _ = auth.Login(r.Context(), sm, u.ID) })
 	api.Register(humachi.New(r, api.Config("test")), api.Services{
-		Core: c, Memory: memory.New(pool, memorytest.New(), time.Hour, memory.DefaultMinScore, slog.Default()), Set: runSvc, Outbox: ob, Findings: store,
+		Core: c, Memory: memory.New(pool, time.Hour, time.Hour, 2, memory.DefaultMinScore, slog.Default()).WithModel(memorytest.New().Embed, memorytest.New().Extract), Set: runSvc, Outbox: ob, Findings: store,
 		Cases: cases.New(pool, runSvc, ob, store, slog.Default()), Sources: srcSvc, Sessions: sm, Version: "test",
 	})
 	srv := httptest.NewServer(r)

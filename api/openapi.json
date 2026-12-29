@@ -1,37 +1,6 @@
 {
   "components": {
     "schemas": {
-      "AddJiraProjectBodyBody": {
-        "additionalProperties": false,
-        "properties": {
-          "key": {
-            "description": "The project's key, e.g. PAY",
-            "maxLength": 50,
-            "type": "string"
-          },
-          "learnFrom": {
-            "description": "Read issues finished since then for knowledge worth keeping; omit for none",
-            "format": "date-time",
-            "type": "string"
-          },
-          "token": {
-            "description": "The service account's personal access token; stored encrypted, never shown again",
-            "maxLength": 500,
-            "type": "string"
-          },
-          "url": {
-            "description": "The Jira Data Center server, e.g. https://jira.example.com",
-            "maxLength": 300,
-            "type": "string"
-          }
-        },
-        "required": [
-          "url",
-          "key",
-          "token"
-        ],
-        "type": "object"
-      },
       "AddSourceBodyBody": {
         "additionalProperties": false,
         "properties": {
@@ -1964,6 +1933,60 @@
         },
         "type": "object"
       },
+      "Decision": {
+        "additionalProperties": false,
+        "properties": {
+          "byName": {
+            "description": "Who decided: “auto”, or the person who undid it",
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "entry": {
+            "$ref": "#/components/schemas/Entry"
+          },
+          "entryId": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "confirmed",
+              "retired",
+              "renewed",
+              "restored",
+              "correction"
+            ],
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "undone": {
+            "type": "boolean"
+          },
+          "undoneAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "summary",
+          "byName",
+          "createdAt",
+          "undone"
+        ],
+        "type": "object"
+      },
       "DependencyRequest": {
         "additionalProperties": false,
         "properties": {
@@ -2484,6 +2507,10 @@
       "Entry": {
         "additionalProperties": false,
         "properties": {
+          "auto": {
+            "description": "The last call on it was the machine's, not a person's",
+            "type": "boolean"
+          },
           "content": {
             "type": "string"
           },
@@ -2498,9 +2525,18 @@
           "id": {
             "type": "string"
           },
+          "lastUsedAt": {
+            "description": "When an agent or tool last used it; using one renews it",
+            "format": "date-time",
+            "type": "string"
+          },
           "mine": {
             "description": "A personal entry of the viewer, or proposed by them",
             "type": "boolean"
+          },
+          "originalText": {
+            "description": "What was written, for extracted facts",
+            "type": "string"
           },
           "proposedBy": {
             "$ref": "#/components/schemas/Proposer"
@@ -2513,6 +2549,7 @@
             "type": "string"
           },
           "reviewedBy": {
+            "description": "Who confirmed it: a person's name, or “auto”",
             "type": "string"
           },
           "scope": {
@@ -2536,6 +2573,7 @@
             "type": "string"
           },
           "sourceLinks": {
+            "description": "The evidence: files, runs, issues that support the fact",
             "items": {
               "type": "string"
             },
@@ -2561,7 +2599,8 @@
           "sourceLinks",
           "proposedBy",
           "mine",
-          "createdAt"
+          "createdAt",
+          "auto"
         ],
         "type": "object"
       },
@@ -3120,57 +3159,6 @@
         ],
         "type": "object"
       },
-      "Hit": {
-        "additionalProperties": false,
-        "properties": {
-          "key": {
-            "type": "string"
-          },
-          "resolved": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "snippet": {
-            "description": "Where the words occur in its description or comments",
-            "type": "string"
-          },
-          "status": {
-            "type": "string"
-          },
-          "statusCategory": {
-            "enum": [
-              "new",
-              "indeterminate",
-              "done",
-              ""
-            ],
-            "type": "string"
-          },
-          "summary": {
-            "type": "string"
-          },
-          "type": {
-            "type": "string"
-          },
-          "updated": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "url": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "key",
-          "url",
-          "type",
-          "status",
-          "statusCategory",
-          "summary",
-          "updated"
-        ],
-        "type": "object"
-      },
       "Input": {
         "additionalProperties": false,
         "properties": {
@@ -3204,157 +3192,6 @@
           "by",
           "rejectedPush",
           "createdAt"
-        ],
-        "type": "object"
-      },
-      "Issue": {
-        "additionalProperties": false,
-        "properties": {
-          "assignee": {
-            "type": "string"
-          },
-          "comments": {
-            "items": {
-              "$ref": "#/components/schemas/IssueComment"
-            },
-            "type": "array"
-          },
-          "components": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "created": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "description": {
-            "type": "string"
-          },
-          "epic": {
-            "type": "string"
-          },
-          "key": {
-            "type": "string"
-          },
-          "labels": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "learned": {
-            "description": "When Zunft read it for knowledge worth keeping",
-            "format": "date-time",
-            "type": "string"
-          },
-          "links": {
-            "items": {
-              "$ref": "#/components/schemas/IssueLink"
-            },
-            "type": "array"
-          },
-          "parent": {
-            "type": "string"
-          },
-          "priority": {
-            "type": "string"
-          },
-          "project": {
-            "type": "string"
-          },
-          "reporter": {
-            "type": "string"
-          },
-          "resolution": {
-            "type": "string"
-          },
-          "resolved": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "status": {
-            "type": "string"
-          },
-          "statusCategory": {
-            "type": "string"
-          },
-          "summary": {
-            "type": "string"
-          },
-          "type": {
-            "type": "string"
-          },
-          "updated": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "url": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "key",
-          "url",
-          "project",
-          "type",
-          "status",
-          "statusCategory",
-          "summary",
-          "description",
-          "labels",
-          "components",
-          "links",
-          "comments",
-          "created",
-          "updated"
-        ],
-        "type": "object"
-      },
-      "IssueComment": {
-        "additionalProperties": false,
-        "properties": {
-          "author": {
-            "type": "string"
-          },
-          "body": {
-            "type": "string"
-          },
-          "created": {
-            "format": "date-time",
-            "type": "string"
-          }
-        },
-        "required": [
-          "author",
-          "created",
-          "body"
-        ],
-        "type": "object"
-      },
-      "IssueLink": {
-        "additionalProperties": false,
-        "properties": {
-          "key": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string"
-          },
-          "summary": {
-            "type": "string"
-          },
-          "type": {
-            "description": "How they relate, as the issue reads it: blocks, is blocked by, relates to",
-            "type": "string"
-          }
-        },
-        "required": [
-          "type",
-          "key",
-          "summary",
-          "status"
         ],
         "type": "object"
       },
@@ -3581,29 +3418,6 @@
           "reason",
           "status",
           "createdAt"
-        ],
-        "type": "object"
-      },
-      "LearnStatus": {
-        "additionalProperties": false,
-        "properties": {
-          "finished": {
-            "format": "int64",
-            "type": "integer"
-          },
-          "proposed": {
-            "format": "int64",
-            "type": "integer"
-          },
-          "read": {
-            "format": "int64",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "finished",
-          "read",
-          "proposed"
         ],
         "type": "object"
       },
@@ -4096,85 +3910,6 @@
           "title",
           "files",
           "tokens"
-        ],
-        "type": "object"
-      },
-      "Project": {
-        "additionalProperties": false,
-        "properties": {
-          "components": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "createdAt": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "done": {
-            "description": "Issues in a done status",
-            "format": "int64",
-            "type": "integer"
-          },
-          "id": {
-            "type": "string"
-          },
-          "issues": {
-            "format": "int64",
-            "type": "integer"
-          },
-          "key": {
-            "description": "The project's key, e.g. PAY",
-            "type": "string"
-          },
-          "learn": {
-            "$ref": "#/components/schemas/LearnStatus"
-          },
-          "learnFrom": {
-            "description": "Issues finished since then are read for knowledge worth keeping; null: none",
-            "format": "date-time",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "name": {
-            "type": "string"
-          },
-          "syncError": {
-            "type": "string"
-          },
-          "syncedAt": {
-            "format": "date-time",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "tokenHint": {
-            "description": "The token's last characters, to recognise it",
-            "type": "string"
-          },
-          "url": {
-            "description": "The Jira server, e.g. https://jira.example.com",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "url",
-          "key",
-          "name",
-          "components",
-          "tokenHint",
-          "learnFrom",
-          "learn",
-          "issues",
-          "done",
-          "syncedAt",
-          "syncError",
-          "createdAt"
         ],
         "type": "object"
       },
@@ -6301,7 +6036,7 @@
             "format": "int64",
             "type": "integer"
           },
-          "memoryEngine": {
+          "memoryReady": {
             "type": "boolean"
           },
           "version": {
@@ -6314,7 +6049,7 @@
         "required": [
           "version",
           "worker",
-          "memoryEngine",
+          "memoryReady",
           "contextWindow"
         ],
         "type": "object"
@@ -6723,9 +6458,7 @@
               "email domain",
               "git host",
               "service",
-              "image registry",
-              "jira",
-              "issue key"
+              "image registry"
             ],
             "type": "string"
           },
@@ -6950,28 +6683,6 @@
           "unchecked",
           "createdAt"
         ],
-        "type": "object"
-      },
-      "UpdateJiraProjectBodyBody": {
-        "additionalProperties": false,
-        "properties": {
-          "learnFrom": {
-            "description": "With setLearnFrom; null: none",
-            "format": "date-time",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "setLearnFrom": {
-            "type": "boolean"
-          },
-          "token": {
-            "description": "A new token",
-            "maxLength": 500,
-            "type": "string"
-          }
-        },
         "type": "object"
       },
       "UpdateSourceBodyBody": {
@@ -7914,7 +7625,7 @@
         ]
       },
       "get": {
-        "description": "Each answer says what it rests on: what Zunft looked up for it, what it looked up earlier in the chat, or the model alone. It also lists the files and Jira issues it names that Zunft never showed the model.",
+        "description": "Each answer says what it rests on: what Zunft looked up for it, what it looked up earlier in the chat, or the model alone. It also lists the files it names that Zunft never showed the model.",
         "operationId": "get-chat-thread",
         "parameters": [
           {
@@ -8764,7 +8475,7 @@
     },
     "/api/internal-names": {
       "get": {
-        "description": "Names added by hand, and those Zunft derives: repositories, services, Jira projects, people, email domains, hosts. Names made of ordinary words are refused as code writes them; as plain words the judge decides (D79).",
+        "description": "Names added by hand, and those Zunft derives: repositories, services, people, email domains, hosts. Names made of ordinary words are refused as code writes them; as plain words the judge decides (D79).",
         "operationId": "list-internal-names",
         "responses": {
           "200": {
@@ -8848,7 +8559,7 @@
     },
     "/api/internal-names/kind": {
       "put": {
-        "description": "Hosts, email domains, people's names and issue keys are always distinctive.",
+        "description": "Hosts, email domains, people's names and image registries are always distinctive.",
         "operationId": "set-internal-name-kind",
         "requestBody": {
           "content": {
@@ -8930,349 +8641,6 @@
         "summary": "Remove an internal name added by hand",
         "tags": [
           "Internal names"
-        ]
-      }
-    },
-    "/api/jira/issues": {
-      "get": {
-        "operationId": "search-jira-issues",
-        "parameters": [
-          {
-            "description": "Words, or an issue's key; empty for the newest updated",
-            "explode": false,
-            "in": "query",
-            "name": "q",
-            "schema": {
-              "description": "Words, or an issue's key; empty for the newest updated",
-              "maxLength": 200,
-              "type": "string"
-            }
-          },
-          {
-            "description": "Only this project",
-            "explode": false,
-            "in": "query",
-            "name": "project",
-            "schema": {
-              "description": "Only this project",
-              "type": "string"
-            }
-          },
-          {
-            "explode": false,
-            "in": "query",
-            "name": "limit",
-            "schema": {
-              "default": 25,
-              "format": "int64",
-              "maximum": 100,
-              "minimum": 1,
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/Hit"
-                  },
-                  "type": "array"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "summary": "Find Jira issues by their words or key",
-        "tags": [
-          "Jira"
-        ]
-      }
-    },
-    "/api/jira/issues/{key}": {
-      "get": {
-        "operationId": "get-jira-issue",
-        "parameters": [
-          {
-            "description": "e.g. PAY-123",
-            "in": "path",
-            "name": "key",
-            "required": true,
-            "schema": {
-              "description": "e.g. PAY-123",
-              "maxLength": 60,
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Issue"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "summary": "A Jira issue as Zunft keeps it",
-        "tags": [
-          "Jira"
-        ]
-      }
-    },
-    "/api/jira/projects": {
-      "get": {
-        "operationId": "list-jira-projects",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/Project"
-                  },
-                  "type": "array"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "summary": "Jira projects Zunft reads issues from",
-        "tags": [
-          "Jira"
-        ]
-      },
-      "post": {
-        "description": "Zunft checks that the token can read the project and search its issues, then the worker polls it every 5 minutes.",
-        "operationId": "add-jira-project",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AddJiraProjectBodyBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Project"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "summary": "Connect a Jira project",
-        "tags": [
-          "Jira"
-        ]
-      }
-    },
-    "/api/jira/projects/{id}": {
-      "delete": {
-        "description": "Zunft forgets its token and its issues; memory entries learned from them stay.",
-        "operationId": "remove-jira-project",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "No Content"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "summary": "Disconnect a Jira project",
-        "tags": [
-          "Jira"
-        ]
-      },
-      "patch": {
-        "operationId": "update-jira-project",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateJiraProjectBodyBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Project"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "summary": "Replace a Jira project's token, or change which finished issues are read for knowledge",
-        "tags": [
-          "Jira"
-        ]
-      }
-    },
-    "/api/jira/projects/{id}/sync": {
-      "post": {
-        "operationId": "sync-jira-project",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "No Content"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "summary": "Poll a Jira project now",
-        "tags": [
-          "Jira"
         ]
       }
     },
@@ -9434,6 +8802,123 @@
           }
         ],
         "summary": "Add an entry",
+        "tags": [
+          "Memory"
+        ]
+      }
+    },
+    "/api/memory/decisions": {
+      "get": {
+        "description": "What the machine confirmed, renewed or retired on its own, newest first, each with its evidence and a way back.",
+        "operationId": "list-decisions",
+        "parameters": [
+          {
+            "description": "The feed's filter; empty shows every kind",
+            "explode": false,
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "description": "The feed's filter; empty shows every kind",
+              "enum": [
+                "confirmed",
+                "retired",
+                "renewed"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "format": "int64",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Decision"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Memory's automation feed",
+        "tags": [
+          "Memory"
+        ]
+      }
+    },
+    "/api/memory/decisions/{id}/undo": {
+      "post": {
+        "description": "An auto-confirm goes back to review, an auto-retire is restored. The automation stays auditable.",
+        "operationId": "undo-decision",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Decision"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Undo a machine decision",
         "tags": [
           "Memory"
         ]
@@ -12194,7 +11679,7 @@
             "session": []
           }
         ],
-        "summary": "Server version, and whether the worker and the memory engine are running",
+        "summary": "Server version, and whether the worker and memory are ready",
         "tags": [
           "System"
         ]

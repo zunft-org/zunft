@@ -98,6 +98,10 @@ func run(args []string) error {
 		}
 	} else if err := waitForMigrations(ctx, pool, cfg.MigrateWait, log); err != nil {
 		return err
+	} else {
+		// The pool may hold connections from before the migrations landed, before the vector
+		// type existed: reset them so their pgvector codec is registered.
+		pool.Reset()
 	}
 	z, err := build(cmd, cfg, pool, log)
 	if err != nil {
@@ -106,7 +110,7 @@ func run(args []string) error {
 	return z.run(ctx)
 }
 
-// serveInternal serves the cluster-internal endpoints runs and Mem0 talk to: in the server
+// serveInternal serves the cluster-internal endpoints runs talk to: in the server
 // the model proxy, MCP for runs and the runner API; in the worker the git proxy.
 // The ingress never routes here.
 func serveInternal(ctx context.Context, addr string, handlers map[string]http.Handler, log *slog.Logger) error {
@@ -177,7 +181,7 @@ func serve(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, svc api.S
 	if extra.ModelEndpoint != nil {
 		r.Handle("/v1/*", extra.ModelEndpoint)
 	}
-	r.Handle("/mcp", mcpserver.Handler(c, mem, &mcpserver.Sources{Catalog: svc.Catalog, Briefings: extra.Briefings, Repos: svc.Runs, Summaries: svc.Indexer, Jira: svc.Jira, Cases: svc.Cases}, version, log))
+	r.Handle("/mcp", mcpserver.Handler(c, mem, &mcpserver.Sources{Catalog: svc.Catalog, Briefings: extra.Briefings, Repos: svc.Runs, Summaries: svc.Indexer, Cases: svc.Cases}, version, log))
 	// Live updates: the browsers learn which tables changed (live.Hub, from Postgres notifications).
 	hub := live.New(cfg.DatabaseURL, log)
 	go hub.Run(ctx)

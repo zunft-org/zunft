@@ -3,17 +3,17 @@ title: Develop Zunft
 description: Run Zunft from source, the make targets, tests, end-to-end scenarios, and how to contribute.
 ---
 
-Everything in Zunft runs on a laptop: Docker Compose for the services, fakes for Jira and GitHub, Docker for agent runs, and any OpenAI-compatible model or a scripted fake.
+Everything in Zunft runs on a laptop: Docker Compose for the services, a fake GitHub, Docker for agent runs, and any OpenAI-compatible model or a scripted fake.
 
 ```
  ┌── your laptop ─────────────────────────────────────────────────────────┐
- │  make dev-services   Postgres + pgvector, Keycloak (dev SSO), Mem0,    │
+ │  make dev-services   Postgres + pgvector, Keycloak (dev SSO)           │
  │                      Presidio, SearXNG                                 │
  │  make dev-api        Zunft's server and worker in one process (:8070)  │
  │  make dev-web        the UI with live reload (:5175), proxies the API  │
  │                                                                        │
  │  Runs                Docker containers from the runner image           │
- │  Integrations        fakes of Jira and GitHub                          │
+ │  Integrations        a fake GitHub                                     │
  │  Model               Ollama, your gateway over VPN, or the fake        │
  └────────────────────────────────────────────────────────────────────────┘
 ```
@@ -24,7 +24,7 @@ You need Go 1.27, Node, Docker, and Ollama or another [model](model.md). Log in 
 
 | Target | What it does |
 |---|---|
-| `make dev-services` | Starts Postgres (pgvector), Keycloak, Mem0, Presidio and SearXNG in Docker |
+| `make dev-services` | Starts Postgres (pgvector), Keycloak, Presidio and SearXNG in Docker |
 | `make dev-stop` | Stops them again, and any agent runs left behind; the data stays for the next `make dev-services` |
 | `make dev-api` | Runs server and worker in one process against them |
 | `make dev-fresh` | Empties the database, runs `dev-api` and adds two upstream example repositories for Zunft to take over ([quickstart](../start/quickstart.md#watch-agents-work-on-real-code)) |
@@ -44,11 +44,10 @@ You need Go 1.27, Node, Docker, and Ollama or another [model](model.md). Log in 
 
 `deploy/dev.env` switches on:
 
-- **a fake Jira Data Center** (`ZUNFT_FAKE_JIRA`) with a made-up project `PAY` at `http://localhost:8071/fake-jira`;
 - **a fake GitHub** (`ZUNFT_FAKE_GITHUB`) with the App installed on a sample repository `example-org/payments-api`. Its pages open pull requests as a person, also the one for a change Zunft pushed, approve them and fail their checks, as check runs or as the commit statuses of a CI system outside GitHub, so the whole pull request flow works offline;
 - **local repositories** (`ZUNFT_ALLOW_LOCAL_REPOS`): an absolute path works as a remote.
 
-`ZUNFT_LLM_URL=fake` adds the scripted fake model: chat answers from a script, Mem0's input stored as one fact, embeddings computed from words. UI work and CI need no model at all.
+`ZUNFT_LLM_URL=fake` adds the scripted fake model: chat answers from a script, memory's extraction input kept as one fact, embeddings computed from words. UI work and CI need no model at all.
 
 ## End-to-end scenarios
 
@@ -66,9 +65,9 @@ To review your own repository, run `python3 scripts/e2e.py --repo <path> --base 
 
 ## Tests
 
-- **Go:** unit tests with fakes (an in-memory memory engine instead of Mem0), and integration tests with testcontainers (Postgres with pgvector in Docker). The API is tested over real sessions, the login against a fake identity provider.
+- **Go:** unit tests with fakes (an in-memory memory engine), and integration tests with testcontainers (Postgres with pgvector in Docker). The API is tested over real sessions, the login against a fake identity provider.
 - **UI:** svelte-check and vitest.
-- **Opt-in:** a test against a running Mem0, and `TestJudgeLive` against a real model.
+- **Opt-in:** `TestJudgeLive` against a real model.
 - **CI** (GitHub Actions) runs all of these, lints the Helm chart, deploys it to a fresh kind cluster and checks that run pods can't reach the internet. Every action is pinned to a commit.
 
 ## Repository layout
@@ -78,7 +77,6 @@ zunft/
 ├── cmd/zunft/          one binary: serve, work, run, dev, migrate, openapi, version
 ├── internal/           the packages; role prompts in internal/runs/roles/
 ├── web/                the SvelteKit UI, embedded into the binary
-├── mem0/               the memory engine: Mem0 behind a small HTTP API (Python)
 ├── images/             Dockerfiles: zunft (server and worker), runner (agent runs)
 ├── deploy/             docker-compose.yml and dev.env, helm/, kind/, keycloak/, searxng/
 ├── docs/               this site (Astro Starlight); pages in docs/src/content/docs/

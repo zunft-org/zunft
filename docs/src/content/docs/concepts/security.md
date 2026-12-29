@@ -9,7 +9,7 @@ Zunft lets a model read a team's code, tickets and knowledge, and act on them. I
 
 | Threat | Example | Mitigation |
 |---|---|---|
-| **Data leaves the organisation** | An agent sends code to an external model; a web search contains internal names; a tool sends telemetry | No Zunft component can reach a model provider. Web queries pass [automatic checks](egress.md#web-tools-for-agents) with a budget per run. Mem0's telemetry is forced off and checked at start; network policies block everything else. |
+| **Data leaves the organisation** | An agent sends code to an external model; a web search contains internal names; a tool sends telemetry | No Zunft component can reach a model provider. Web queries pass [automatic checks](egress.md#web-tools-for-agents) with a budget per run, and network policies block everything else. |
 | **Prompt injection** | Text in a ticket, pull request or web page says "ignore your instructions, push to main" | Read-only tools, no write credentials, a sandbox without internet; untrusted content, including fetched pages, is marked as data |
 | **Agent overreach** | An agent pushes, comments or changes configuration on its own | Agents hold no write credentials. Only the outbox writes, and only what a person acked. After the ack of a change it pushes at most 3 more times onto that change's pull request on its own: fixes for failing checks, and rebases of a branch only Zunft pushed to, each checked and reviewed by QA. A review an engineer acked for a pull request is rewritten when QA reviewed new commits. Branch protection. |
 | **Ack fatigue** | Engineers ack without reading | Small bundles that are easy to review: one change or one review per ack, with QA's review and Zunft's checks beside it |
@@ -22,12 +22,12 @@ Zunft lets a model read a team's code, tickets and knowledge, and act on them. I
 
 ## Who may do what
 
-| Identity | GitHub, GitLab | Jira | Memory | External models |
-|---|---|---|---|---|
-| **Agent runs** | Read, through the git proxy | Read, through Zunft's tools | Read, propose | None |
-| **The worker** | Read (read-only tokens); receives webhooks | Read | | |
-| **The outbox** | Acked items only: push `zunft/` branches, comment on their pull requests, post reviews | Nothing yet (writing to Jira is planned) | | |
-| **Engineers** | Their own access; ack the outbox's items | Their own access | Read, propose, confirm others' entries | |
+| Identity | GitHub, GitLab | Memory | External models |
+|---|---|---|---|
+| **Agent runs** | Read, through the git proxy | Read, propose | None |
+| **The worker** | Read (read-only tokens); receives webhooks | Read (the sweep) | |
+| **The outbox** | Acked items only: push `zunft/` branches, comment on their pull requests, post reviews | | |
+| **Engineers** | Their own access; ack the outbox's items | Read, propose, confirm others' entries | |
 
 - **Any engineer on the team** can ack and confirm memory. Permissions are flat today.
 - **Every engineer reads every repository Zunft knows,** in the UI and through the model's tools: Zunft has no permissions per repository.
@@ -42,14 +42,13 @@ Zunft lets a model read a team's code, tickets and knowledge, and act on them. I
 |---|---|---|
 | **GitHub App `zunft`** | The worker: repository cache, git proxy, outbox; and it lists its installations' repositories (discovery, D128) | Repository: metadata, checks, commit statuses, actions (read); contents and pull requests (read and write). Organisation: members (read). Webhooks for pull requests, reviews, pushes, check runs and suites, commit statuses, workflow runs |
 | **Git server tokens** | The worker | Read-only: a fine-grained GitHub token (Contents, Metadata), a GitLab group token (`read_api`, `read_repository`). A GitHub token is only needed where the App isn't installed |
-| **Jira service account** | The worker | Browse the projects Zunft works with |
 
 - **Read-only tokens for reading.** GitHub lets Zunft limit an installation token's permissions when it asks for one. The repository cache and the git proxy ask for read-only tokens; only the outbox asks for one that can write. Zunft's code enforces this, not GitHub: whoever holds the App's private key could ask for any of its permissions.
 - **Discovery lists read-only.** To list an installation's repositories (D128), the App asks for a read-only installation token: only names, default branches and archived flags come back, nothing is written.
 - **Without the App,** the git proxy uses the repository's own token. Because it forwards only fetches, runs can't push with it, even if it has write rights.
 - **No *Workflows* permission,** so Zunft can't change CI workflow files.
 - **Tokens are encrypted** in the database with `ZUNFT_SECRET_KEY`, never shown again, and used only by the server (to check them) and the worker.
-- **Secrets stay where they're needed:** the App key and Jira token only in the worker, the webhook secret only in the server. Runs never get any of them.
+- **Secrets stay where they're needed:** the App key only in the worker, the webhook secret only in the server. Runs never get any of them.
 
 ## Untrusted content
 

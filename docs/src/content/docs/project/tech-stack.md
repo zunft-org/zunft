@@ -24,7 +24,6 @@ Zunft uses a conventional Go and SvelteKit stack, so there's little new to learn
 | Adaptive limiter | go-concurrency-limits 1.0.2 | A Go port of Netflix's concurrency-limits. Zunft uses its AIMD limit; the priority queue around it is Zunft's own |
 | GitHub | go-github | The App signs its own JWTs and asks for down-scoped installation tokens; webhook signature checks |
 | GitLab | gitlab.com/gitlab-org/api/client-go | Listing a group's repositories |
-| Jira | A small typed client of Zunft's own | Only a few Data Center REST endpoints |
 | Kubernetes | client-go | Run Jobs |
 | Docker sandbox | Docker Engine Go client (moby) | Starts the same runner image as in a cluster |
 | Git | git CLI | Repo cache, change bundles, diffs |
@@ -38,7 +37,7 @@ Zunft uses a conventional Go and SvelteKit stack, so there's little new to learn
 
 | Service | Choice | Note |
 |---|---|---|
-| Memory engine | `mem0ai` library 2.2.1, behind a small FastAPI service of Zunft's own (`mem0/`) | Python; Zunft's Postgres (pgvector) as its vector store, in its own schema; no graph store; telemetry forced off |
+| Memory engine | Zunft's own, in the Postgres schema: one fact per row, an embedding (pgvector) and a full-text index | No separate service; extraction and embeddings are in-process calls through the model proxy |
 | Personal-data detection | Presidio analyzer | Official container image; patterns only (D71) |
 | Web search for agents | A self-hosted SearXNG; the Brave Search API as the alternative | D70 |
 | SSO in development | Keycloak 26 | Development only; any OIDC provider in production |
@@ -64,7 +63,7 @@ SvelteKit as an SPA (static adapter) with Svelte 5, TypeScript, Tailwind CSS 4, 
 
 ## Look
 
-The guild hall (D82, D101, D106), built from shadcn-svelte components. A top bar with three areas: **Work** (everything that waits for a person, and every case from its trigger to done: the agents at work on a band, then *Needs you* as a queue with the selected case beside it, the cases that are stuck, new findings, knowledge to confirm, the pipeline by stage, and what ended this week), **Knowledge** (opening on the map of how the repositories relate, D87; the repositories with their services as a second view, team memory, Jira, and the records of findings) and **Guild** (the agents, their runs, model capacity); **Settings** (sources, internal names, audit log) apply to the whole team and open from a gear in the top bar; the avatar holds only what's yours: your tokens and logging out. **New case** in the top bar opens a case: a change, said in a repository, a title and what should change, which then goes its way from the Architect's plan on (D112); or a review of a branch. Nobody picks an agent. A case's page adds a change to it. What agents do for one repository on request (summarise it, audit it, check its findings) is on the repository's page. Work and the pages that show a list beside the selected item fill the window and never scroll as a whole: only the list and the item do. Pages about one thing (a case, a repository, a task, a run) scroll as a page, with a decision's bar in reach at the bottom of the window; a case's page and the case in Work open with the same head and the same rail of stages. Each agent has a colour and an icon, always next to its name. The UI shows only what Zunft records: a run is queued, starting its sandbox, with the agent at work, or reporting; an agent's state is its runs.
+The guild hall (D82, D101, D106), built from shadcn-svelte components. A top bar with three areas: **Work** (everything that waits for a person, and every case from its trigger to done: the agents at work on a band, then *Needs you* as a queue with the selected case beside it, the cases that are stuck, new findings, knowledge to confirm, the pipeline by stage, and what ended this week), **Knowledge** (opening on the map of how the repositories relate, D87; the repositories with their services as a second view, team memory, and the records of findings) and **Guild** (the agents, their runs, model capacity); **Settings** (sources, internal names, audit log) apply to the whole team and open from a gear in the top bar; the avatar holds only what's yours: your tokens and logging out. **New case** in the top bar opens a case: a change, said in a repository, a title and what should change, which then goes its way from the Architect's plan on (D112); or a review of a branch. Nobody picks an agent. A case's page adds a change to it. What agents do for one repository on request (summarise it, audit it, check its findings) is on the repository's page. Work and the pages that show a list beside the selected item fill the window and never scroll as a whole: only the list and the item do. Pages about one thing (a case, a repository, a task, a run) scroll as a page, with a decision's bar in reach at the bottom of the window; a case's page and the case in Work open with the same head and the same rail of stages. Each agent has a colour and an icon, always next to its name. The UI shows only what Zunft records: a run is queued, starting its sandbox, with the agent at work, or reporting; an agent's state is its runs.
 
 | Token | Value | Used for |
 |---|---|---|
@@ -80,5 +79,5 @@ The guild hall (D82, D101, D106), built from shadcn-svelte components. A top bar
 
 - **Makefile:** `make help` lists the targets; sqlc and other tools run via `go tool` from `tools/go.mod`.
 - **CI:** GitHub Actions for tests, lint, the Helm chart, a kind deployment, images, and this site (Astro Starlight on GitHub Pages).
-- **Images:** `zunft` (server and worker, UI embedded), `zunft-mem0` (the memory engine) and `zunft-runner` (the run image).
+- **Images:** `zunft` (server and worker, UI embedded) and `zunft-runner` (the run image).
 - **Deployment:** a Helm chart in `deploy/helm/zunft`.

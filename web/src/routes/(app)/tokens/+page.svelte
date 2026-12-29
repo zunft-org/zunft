@@ -253,8 +253,8 @@
 					<p class="text-sm leading-6 text-muted-foreground">
 						{#if way === 'model'}
 							Your tool uses the internal model through Zunft. The model has Zunft's tools in reach
-							(memory, repositories and their code, services, Jira, suggesting a case), and Zunft
-							runs them: there is nothing else to set up.
+							(memory, repositories and their code, services, suggesting a case), and Zunft runs
+							them: there is nothing else to set up.
 						{:else}
 							Your tool keeps its own model address and gets Zunft's tools as an MCP server.
 						{/if}

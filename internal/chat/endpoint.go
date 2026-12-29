@@ -28,7 +28,7 @@ const HarnessInstructions = `# Zunft
 
 You work inside the person's coding tool, as its instructions above describe. Its own tools do the work on this machine: reading and changing files, running commands, loading its skills. Use them as those instructions say.
 
-The tools whose names start with ` + Prefix + ` come from Zunft, the company's AI hub, and only read what the company knows: the team's memory, every repository of the company with its summary and its code, its services and, where connected, Jira.
+The tools whose names start with ` + Prefix + ` come from Zunft, the company's AI hub, and only read what the company knows: the team's memory, every repository of the company with its summary and its code, and its services.
 - Before a task in one of the company's repositories, call ` + Prefix + `get_briefing with its name.
 - Look the company's own code, services, conventions and earlier decisions up before you answer. What the ` + Prefix + ` tools return counts for more than what you remember.
 - A repository of the company that isn't your working directory is not on this machine: read it with ` + Prefix + `list_files, ` + Prefix + `read_file and ` + Prefix + `search_code. ` + Prefix + `search_code without a repository searches all of them, limited to files by name if you like (go.mod, *.proto).

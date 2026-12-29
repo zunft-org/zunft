@@ -24,20 +24,27 @@ Every entry has a scope, which decides who sees it and whether it needs review.
 
 ```mermaid
 flowchart TB
-  propose(["Proposed from the UI, a laptop tool, an agent or a Jira issue"])
+  propose(["Proposed from the UI, a laptop tool or an agent"])
   propose -- "personal" --> personal["Personal: usable at once"]
+  propose -- "repo, team, global, by an agent or tool with evidence" --> auto["Auto-confirmed: recorded in Automation"]
   propose -- "repo, team, global" --> waiting["Waits in Work › To confirm"]
   personal -- "Share…" --> waiting
   waiting -- "a second engineer keeps it" --> confirmed["Confirmed: agents and tools use it"]
   waiting -- "rejected" --> rejected(["Rejected"])
+  confirmed -- "used again within 90 days" --> renewed["Renewed automatically: recorded in Automation"]
   confirmed -- "not confirmed again within 180 days" --> expired(["Expired"])
 ```
 
-- **Provenance is kept:** who or what proposed it, from which source (the UI, `MCP (opencode)`, a Jira issue), and who confirmed it.
-- **Shared entries expire** after `ZUNFT_MEMORY_EXPIRY` (180 days) unless someone confirms them again. Personal entries stay until their owner deletes them.
-- **What you type into Zunft is stored as you wrote it.** Text from tools and agents goes through Mem0's extraction, which may split it into several facts, rephrase it, or keep none. The reviewer sees the extracted facts, not the raw text.
+- **Provenance is kept:** who or what proposed it, from which source (the UI, `MCP (opencode)`), and who confirmed it.
+- **Shared entries expire** after `ZUNFT_MEMORY_EXPIRY` (180 days) unless someone confirms them again — or they are still in use: an entry that fell due but was used again within `ZUNFT_MEMORY_RENEWAL` (90 days) is renewed by the machine, not retired. Personal entries stay until their owner deletes them.
+- **What you type into Zunft is stored as you wrote it.** Text from tools and agents goes through the model's extraction (a call through the model proxy), which may split it into several facts, rephrase them, or keep none. The original text stays next to the extracted facts, so a reviewer can check the extraction.
+- **An observation with evidence is confirmed automatically.** An agent's or tool's fact that cites at least `ZUNFT_MEMORY_CORROBORATION` (2) distinct sources is confirmed by the machine; anything a person wrote, or an observation without enough evidence, is a decision and waits for an engineer. Every machine call is recorded in Memory › Automation with its evidence, and can be undone there.
 - **New text is compared only with facts of the same scope,** so a team proposal is never dropped because of someone's private note.
 - **Memory never leaves the organisation.** Facts agents propose are about the team's own code and knowledge, and go through an engineer's confirmation before another agent uses them.
+
+## The automation feed
+
+Memory › Automation (the Automation tab on the Memory page) is what the machine decided on its own, newest first: auto-confirms, renewals by use and retirements, each with its evidence and a way back. Undo sends an auto-confirm back to review or restores an auto-retired entry, and the undo stays on the row — the automation is auditable.
 
 ## Refusals
 
@@ -60,24 +67,24 @@ Engineers connect OpenCode with a personal token ([Connect your laptop](../guide
 
 Zunft tells the tool when to use them: search before starting a task, propose a fact when it learns something worth keeping, never store secrets or personal data. The other tools are in [MCP tools](../reference/mcp-tools.md).
 
-## The engine: Mem0
+## The engine
 
-Memory runs on [Mem0](https://github.com/mem0ai/mem0): the `mem0ai` library, pinned to one version, in a small service of Zunft's own ([`mem0/`](../../../../../mem0/README.md)). It stores its vectors in Zunft's Postgres with pgvector, in its own schema, without a graph store, and its telemetry is forced off. It calls your model through Zunft's model proxy, for extraction and embeddings.
+Memory is Zunft's own table in Postgres: one fact per row, with its embedding (pgvector) and a full-text index over the fact and its original text. It is part of Zunft's schema, migrated and backed up with everything else; there is no separate service. The worker's sweep runs the expiry and renewal ([Agent runs](runs.md)); it needs no model.
 
-Mem0 is never exposed directly. Agents and tools talk to Zunft's MCP server, which adds SSO, scopes, provenance, review and expiry (in Zunft's own table) and calls Mem0 underneath. Searches go to Mem0, which ranks facts by meaning and keywords; Zunft then checks each hit against its own table, so an unreviewed entry or someone else's personal entry never reaches anyone, and drops hits below the relevance gate (`ZUNFT_MEMORY_MIN_SCORE`, D132), so a query that matches nothing doesn't suggest unrelated facts.
-
-In the pinned version, adding only adds: the model never updates or deletes existing facts behind a reviewer's back. If a later version brings that back, the service logs an error and ignores those changes.
+- **Adding:** text from tools and agents goes through the model's extraction through the model proxy; what you type into the UI is stored as written. Each fact is embedded with the configured embedding model (`ZUNFT_LLM_EMBEDDING_MODEL`) — its vectors must match the schema's `vector(1024)` — and a fact within a small distance of an existing one of the same scope is dropped as a duplicate.
+- **Searching:** hits are ranked by a blend of meaning and words (`0.7` times the cosine distance of the embeddings, `0.3` times full-text rank) and dropped below the relevance gate (`ZUNFT_MEMORY_MIN_SCORE`, D132), so a query that matches nothing doesn't suggest unrelated facts.
+- **Renewal and expiry run in one sweep:** an entry that fell due but was used again within `ZUNFT_MEMORY_RENEWAL` is renewed; one that hasn't is retired. Both are the machine's call, marked and recorded in Automation, where a person can undo them.
 
 <details>
-<summary>Why Mem0, and not pgvector alone or a knowledge graph</summary>
+<summary>Why Postgres and not a separate memory service or a knowledge graph</summary>
 
-| | Postgres + pgvector alone | Mem0 | Graphiti |
+| | Postgres + pgvector | A memory service (e.g. Mem0) | Graphiti |
 |---|---|---|---|
-| **What it is** | One fact per row, with an embedding | A memory library: an LLM turns text into facts, stored in a vector store | A knowledge graph with facts that change over time |
-| **Strengths** | Simple; review and scopes are just columns | Turns conversations into facts automatically; ready-made API | Answers questions about relationships |
-| **Costs** | Extraction and deduplication would be Zunft's job | A Python service in a Go stack; a model call on every write | A graph database to run; a model call on every write |
+| **What it is** | One fact per row, with an embedding and a full-text index | A library that turns text into facts, stored in a vector store | A knowledge graph with facts that change over time |
+| **Strengths** | One engine in Zunft's stack, same schema and migrations; review, scopes, provenance and the queue are just columns and queries | Turns conversations into facts automatically; ready-made API | Answers questions about relationships |
+| **Costs** | Extraction and deduplication are Zunft's job (two calls through the model proxy per write) | A separate service in a Go stack; a model call on every write; its facts live outside Zunft's schema | A graph database to run; a model call on every write |
 
-An early test of Mem0 against a Qwen model worked well, and writes are rare compared with agent runs. Graphiti is worth revisiting if questions about relationships between memories become the limit. The 4B laptop model sometimes keeps only one of several facts, or words facts as "User's …": check extraction quality on your own content with your model before rolling it out.
+Extraction through the model proxy keeps the service in one language and records every call like any other. Graphiti is worth revisiting if questions about relationships between memories become the limit. The 4B laptop model sometimes keeps only one of several facts, or words facts as "User's …": check extraction quality on your own content with your model before rolling it out.
 
 </details>
 
@@ -88,7 +95,7 @@ Learned memory is one of four kinds of knowledge Zunft works with:
 | Kind | Examples | Where it lives |
 |---|---|---|
 | **Curated** | Guidelines, ADRs, runbooks | In git: `AGENTS.md` in each repository. Changed by pull request |
-| **Learned** | The entries above | Mem0, with Zunft's review |
+| **Learned** | The entries above | Postgres: Zunft's `memory_entries`, with review and automation |
 | **Episodic** | Runs, reviews, cases and their timelines | Zunft's own tables, kept as records |
 | **Derived** | Repository summaries, the catalog, the map | [What Zunft knows](knowledge.md), regenerated from the sources |
 

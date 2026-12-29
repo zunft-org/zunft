@@ -45,8 +45,8 @@ func TestJudgeLive(t *testing.T) {
 		}
 		return out, err
 	}, os.Getenv("ZUNFT_TEST_LLM_EFFORT"))
-	ledger := egress.Term{Text: "Ledger", Source: "jira", Ordinary: true}
-	payments := egress.Term{Text: "Payments", Source: "jira", Ordinary: true}
+	ledger := egress.Term{Text: "Ledger", Source: "service", Ordinary: true}
+	payments := egress.Term{Text: "Payments", Source: "service", Ordinary: true}
 	hello := egress.Term{Text: "hello-world-service", Source: "repository", Ordinary: true}
 	wrong := 0
 	for _, tc := range []struct {

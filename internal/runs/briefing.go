@@ -117,15 +117,6 @@ func (s *Service) Briefing(ctx context.Context, run Run) (Briefing, error) {
 	if err := w.Brief(ctx, run, repo, d); err != nil {
 		return b, err
 	}
-	if s.issues != nil && k.issues {
-		vars, err := s.issues(ctx, d.Vars["Title"], d.Vars["Description"], d.Vars["Head"])
-		if err != nil {
-			return b, err
-		}
-		for name, value := range vars {
-			d.Vars[name] = value
-		}
-	}
 	// Addresses in the ticket or the change's description may be fetched as they are.
 	if err := s.AddWebURLs(ctx, run.ID, "briefing", URLsIn(d.Vars["Title"]+"\n"+d.Vars["Description"])); err != nil {
 		return b, err

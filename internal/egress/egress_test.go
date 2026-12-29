@@ -182,31 +182,13 @@ func TestBypasses(t *testing.T) {
 	}
 }
 
-// A Jira project's key matches its issue keys, not the word: PAY is a plain word.
-func TestIssueKeys(t *testing.T) {
-	terms := []Term{{Text: "PAY", Source: "issue key"}}
-	for text, want := range map[string]bool{
-		"why does PAY-412 fail":      true,
-		"see pay-12":                 true,
-		"(PAY_7)":                    true,
-		"ＰＡＹ－９ rollback":             true, // full-width
-		"how to pay invoices online": false,
-		"PAYMENT-12":                 false,
-		"repay-3":                    false,
-	} {
-		if _, got := Match(terms, text); got != want {
-			t.Errorf("Match(%q) = %v, want %v", text, got, want)
-		}
-	}
-}
-
 // Ordinary-word names (D79) are refused as code writes them, spelt out or split up; as plain
 // words they go to the judge. Distinctive names are refused in any spelling.
 func TestOrdinaryNames(t *testing.T) {
 	terms := []Term{
 		{Text: "billing-api", Source: "repository", Ordinary: true},
-		{Text: "Ledger", Source: "jira", Ordinary: true},
-		{Text: "Payments", Source: "jira", Ordinary: true},
+		{Text: "Ledger", Source: "service", Ordinary: true},
+		{Text: "Payments", Source: "service", Ordinary: true},
 		{Text: "cluster-management", Source: "repository", Ordinary: true},
 		{Text: "gitops-demo", Source: "repository"},
 	}
@@ -246,7 +228,7 @@ func TestOrdinaryNamesGoToTheJudge(t *testing.T) {
 	var got []Term
 	c := &Checker{
 		Code: code{}, PII: pii{},
-		Names: names{{Text: "Ledger", Source: "jira", Ordinary: true}},
+		Names: names{{Text: "Ledger", Source: "service", Ordinary: true}},
 		Judge: func(_ context.Context, text string, ours []Term) (bool, string, error) {
 			got = ours
 			if len(ours) > 0 && strings.Contains(text, "our ") {
@@ -286,8 +268,8 @@ func TestJudgeHearsOfOurNames(t *testing.T) {
 		sent = string(req)
 		return []byte(`{"choices": [{"message": {"content": "{\"publishable\": true, \"reason\": \"Generic.\"}"}}]}`), nil
 	}, "")
-	ok, _, err := j(t.Context(), "double-entry ledger design", []Term{{Text: "Ledger", Source: "jira", Ordinary: true}})
-	if err != nil || !ok || !strings.Contains(sent, `The text contains ordinary words that are also names of ours: \"Ledger\" (a Jira project or component of ours). Their general sense is publishable`) {
+	ok, _, err := j(t.Context(), "double-entry ledger design", []Term{{Text: "Ledger", Source: "service", Ordinary: true}})
+	if err != nil || !ok || !strings.Contains(sent, `The text contains ordinary words that are also names of ours: \"Ledger\" (a service of ours). Their general sense is publishable`) {
 		t.Errorf("judge: %v %v, sent %s", ok, err, sent)
 	}
 	if _, _, _ = j(t.Context(), "go context timeout", nil); strings.Contains(sent, "names of ours") {

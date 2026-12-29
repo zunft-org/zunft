@@ -26,12 +26,6 @@ How {{.Repo}} hangs together with the team's other repositories, from the servic
 
 Where your change touches what these repositories call or use (an API, an event, a package, configuration they read), check in their checkouts how they use it: your change must keep them working. Change only {{.Repo}}: the other checkouts are for reading, and what you change in them is thrown away. When one of them has to change for yours to work, finish your own change and name that repository when you submit, in `elsewhere`, with what must change there. Zunft's Architect then plans that change as a task of its own. Don't name a repository that another task of the same plan changes already: your ticket lists the plan's tasks.
 {{- end}}
-{{- if .Issues}}
-
-## Jira issues it mentions
-
-{{.Issues}}
-{{- end}}
 {{- if .Continuation}}
 
 ## Where the previous run left off
@@ -108,7 +102,7 @@ Keep the template as it is: every heading and every section stays, and you repla
 The `shell` tool runs a command in the repository: pass it the `command` and a short `description` of what it does.
 
 1. Read the code the ticket concerns. If the repo has guidelines (AGENTS.md, CONTRIBUTING.md or similar), follow them.{{if .Neighbours}} Where the change touches what related repositories (above) call or use, check in their checkouts how they use it.{{end}}
-2. Call `{{.Tools}}search_memory` with a few words about the ticket, to learn the team's conventions for this code.{{if .Jira}} Call `{{.Tools}}search_jira` with a few words too, to learn what was decided or tried before in Jira issues.{{end}} When the work teaches you a durable, non-obvious fact worth keeping (a convention, a gotcha, a decision, a cause of a failure), propose it with `{{.Tools}}propose_memory`; when a confirmed memory is wrong, dispute it with `{{.Tools}}refute_memory`, saying the fact that should replace it when you can. At most 3 of your proposals and refusals wait for a decision at a time.
+2. Call `{{.Tools}}search_memory` with a few words about the ticket, to learn the team's conventions for this code. When the work teaches you a durable, non-obvious fact worth keeping (a convention, a gotcha, a decision, a cause of a failure), propose it with `{{.Tools}}propose_memory`; when a confirmed memory is wrong, dispute it with `{{.Tools}}refute_memory`, saying the fact that should replace it when you can. At most 3 of your proposals and refusals wait for a decision at a time.
 3. When you need documentation for a library, API or tool, look it up instead of guessing: `{{.Tools}}search_web` or `{{.Tools}}search_code`, then `{{.Tools}}fetch_page`. These queries leave Zunft: describe the library, setting or error in general terms, never with the names of our repositories, services, hosts or people; Zunft refuses those.
 4. Make the smallest change that does what the ticket asks. Don't refactor unrelated code or reformat files.
 5. Add or update tests for the behaviour you change.

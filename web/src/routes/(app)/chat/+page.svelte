@@ -29,7 +29,7 @@
 	import { cn } from '#lib/utils.js';
 
 	// The chat (D117): a person asks, and the model answers with what Zunft knows in its reach:
-	// the team's memory, every repository's summary and code, the services, Jira. It only reads.
+	// the team's memory, every repository's summary and code, and the services. It only reads.
 	// Each answer shows what Zunft looked up for it and says what it rests on. The chats are the
 	// person's own; the one shown is in the address, so Back and a reload return to it.
 	const qc = useQueryClient();
@@ -381,8 +381,8 @@
 						</h2>
 						<p class="max-w-xl text-center text-[15px] leading-7 text-muted-foreground">
 							The model answers with Zunft in its reach: the team's memory, every repository's
-							summary and code, the services, and Jira. Each answer shows what was looked up for it,
-							and says so when it rests on the model alone.
+							summary and code, and the services. Each answer shows what was looked up for it, and
+							says so when it rests on the model alone.
 						</p>
 						<div class="w-full pt-1">{@render composer()}</div>
 						<div class="flex w-full flex-col">
@@ -450,7 +450,7 @@
 									{/if}
 									{#each sources(t.lookups) as s (s.kind + s.label)}
 										{#if s.url}
-											<!-- A page of Zunft or of Jira, as the server names it. -->
+											<!-- A page of Zunft, as the server names it. -->
 											<!-- eslint-disable svelte/no-navigation-without-resolve -->
 											<a
 												href={s.url}

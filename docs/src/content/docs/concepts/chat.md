@@ -1,6 +1,6 @@
 ---
 title: The chat
-description: Ask the model what the company knows. It looks things up in memory, the repositories and their code, the services and Jira, and says what each answer rests on.
+description: Ask the model what the company knows. It looks things up in memory, the repositories and their code, and the services, and says what each answer rests on.
 ---
 
 **Chat** in Zunft's top bar is where anyone asks the internal model about the company (D117): "what is billing-api for", "which of our services use pgx", "what did we decide about feature flags". The model has Zunft's tools in reach, the same ones a harness gets through the [model endpoint](../guides/laptop.md#2a-with-the-model), and looks things up before it answers. It only reads.
@@ -11,7 +11,7 @@ It doesn't refuse other questions, such as "explain a readiness probe". It answe
 
 - **The repositories.** Every question comes with the list of repositories Zunft knows: their names, kinds and what each is for. A first question about them needs no lookup, and the model doesn't guess names.
 - **Their code,** at the default branch, from the worker's clones: a directory, a file, a search in one repository or in all of them at once, limited to files by name if it likes (`go.mod`, `package.json`, `*.proto`).
-- **Their summaries,** the team's **memory**, the **services** in the catalog, and **Jira** while a project is connected.
+- **Their summaries,** the team's **memory**, and the **services** in the catalog.
 
 All tools are listed in [Tools](../reference/mcp-tools.md).
 
@@ -31,7 +31,7 @@ Under each answer is what it rests on:
 | **From the list of repositories** | Nothing was looked up; the answer names repositories from the list the model gets with every question |
 | **From the model alone, not checked** | Nothing was looked up. The answer is what the model knows by itself |
 
-**Zunft checks what the answer names.** Files and Jira issues the answer mentions that Zunft never showed the model in the chat are listed under it: "It names what Zunft never showed it: `internal/app/wire.go`". The model may be right about them, but nobody checked.
+**Zunft checks what the answer names.** Files the answer mentions that Zunft never showed the model in the chat are listed under it: "It names what Zunft never showed it: `internal/app/wire.go`". The model may be right about them, but nobody checked.
 
 ## Suggesting a case
 

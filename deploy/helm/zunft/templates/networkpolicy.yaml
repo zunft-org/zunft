@@ -1,8 +1,8 @@
 {{- if .Values.networkPolicy.enabled }}
 {{- $root := . -}}
 {{- $server := include "zunft.selector" (dict "root" . "component" "server") -}}
-{{- range $component, $port := dict "mem0" 8000 "presidio" 3000 "searxng" 8080 }}
-{{- if or (eq $component "mem0") (index $root.Values $component).enabled }}
+{{- range $component, $port := dict "presidio" 3000 "searxng" 8080 }}
+{{- if (index $root.Values $component).enabled }}
 ---
 # {{ $component }} takes requests only from the server.
 apiVersion: networking.k8s.io/v1
@@ -23,7 +23,7 @@ spec:
 {{- end }}
 {{- end }}
 ---
-# The server: the UI port and metrics from anywhere, the internal port only from Mem0, the worker
+# The server: the UI port and metrics from anywhere, the internal port only from the worker
 # (its own model calls) and agent runs.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -39,8 +39,6 @@ spec:
         - { port: 8070, protocol: TCP }
         - { port: 9070, protocol: TCP }
     - from:
-        - podSelector:
-            matchLabels: {{- include "zunft.selector" (dict "root" . "component" "mem0") | nindent 14 }}
         - podSelector:
             matchLabels: {{- include "zunft.selector" (dict "root" . "component" "worker") | nindent 14 }}
         {{- include "zunft.runPods" . | nindent 8 }}

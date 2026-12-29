@@ -28,7 +28,7 @@ func TestRefuseAndDecide(t *testing.T) {
 	if r.Status != "open" || r.Memory == nil || r.Memory.Content == "" {
 		t.Fatalf("refusal = %+v", r)
 	}
-	if got := e.search(e.mira, "ledger stub"); len(got) != 1 {
+	if got := e.search(e.mira, "billing-api's integration tests need the ledger stub running"); len(got) != 1 {
 		t.Fatalf("a disputed entry keeps serving until decided, got %d hits", len(got))
 	}
 	if open, err := e.m.ListOpenRefusals(t.Context(), 10); err != nil || len(open) != 1 {
@@ -45,7 +45,7 @@ func TestRefuseAndDecide(t *testing.T) {
 	if _, err := e.m.DecideRefusal(t.Context(), e.mira, r.ID, true, ""); err != nil {
 		t.Fatal(err)
 	}
-	if got := e.search(e.mira, "ledger stub"); len(got) != 0 {
+	if got := e.search(e.mira, "billing-api's integration tests need the ledger stub running"); len(got) != 0 {
 		t.Errorf("an acked refusal without a correction retires the entry, got %d hits", len(got))
 	}
 	if n, _ := e.m.CountOpenRefusals(t.Context()); n != 0 {
@@ -69,7 +69,7 @@ func TestRefuseCorrectionReplacesTheEntry(t *testing.T) {
 	if _, err := e.m.DecideRefusal(t.Context(), e.mira, r.ID, true, ""); err != nil {
 		t.Fatal(err)
 	}
-	got := e.search(e.mira, "feature flag")
+	got := e.search(e.mira, "user-visible change feature flag")
 	if len(got) != 1 || got[0].Content != "Every user-visible change goes behind a feature flag" {
 		t.Errorf("an ack with a correction replaces the entry and keeps it confirmed, got %+v", got)
 	}
@@ -91,7 +91,7 @@ func TestRejectingARefusalKeepsTheEntry(t *testing.T) {
 	if _, err := e.m.DecideRefusal(t.Context(), e.lena, r.ID, false, "The suite doesn't start it; a fixture in the dev compose file does"); err != nil {
 		t.Fatal(err)
 	}
-	if got := e.search(e.mira, "ledger stub"); len(got) != 1 || got[0].Content != "billing-api's integration tests need the ledger stub running" {
+	if got := e.search(e.mira, "billing-api's integration tests need the ledger stub running"); len(got) != 1 || got[0].Content != "billing-api's integration tests need the ledger stub running" {
 		t.Errorf("a rejected refusal leaves the entry as it was, got %+v", got)
 	}
 	if n, _ := e.m.CountOpenRefusals(t.Context()); n != 0 {

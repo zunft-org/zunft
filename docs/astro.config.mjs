@@ -57,7 +57,7 @@ export default defineConfig({
 				starlightLlmsTxt({
 					projectName: 'Zunft',
 					description:
-						'Zunft is a self-hosted AI hub for engineering teams. Agents (QA, Engineer, Architect, Indexer, Auditor, Compactor) run in sandboxes without internet on a model the team runs itself; nothing is written to GitHub or Jira without an engineer’s ack, and nothing internal leaves the organisation.',
+						'Zunft is a self-hosted AI hub for engineering teams. Agents (QA, Engineer, Architect, Indexer, Auditor, Compactor) run in sandboxes without internet on a model the team runs itself; nothing is written to GitHub without an engineer’s ack, and nothing internal leaves the organisation.',
 					customSets: [
 						{ label: 'Getting started', paths: ['start/**', 'guides/**'] },
 						{ label: 'How Zunft works', paths: ['concepts/**'] },
@@ -78,7 +78,7 @@ export default defineConfig({
 					items: [
 						{ label: 'Connect your laptop', slug: 'guides/laptop' },
 						{ label: 'Choose a model', slug: 'guides/model' },
-						{ label: 'Connect repositories and Jira', slug: 'guides/sources' },
+						{ label: 'Connect repositories', slug: 'guides/sources' },
 						{ label: 'Deploy to Kubernetes', slug: 'guides/deploy' },
 						{ label: 'Agent runs in Kubernetes', slug: 'guides/runs-in-kubernetes' },
 						{ label: 'Before you go live', slug: 'guides/go-live' },

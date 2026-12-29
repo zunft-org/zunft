@@ -42,7 +42,7 @@ import map from '../../assets/screenshots/map.png';
 <Aside type="caution" title="An experiment, not a product">
   Zunft was written almost entirely by an AI coding agent under human direction. It has unit and
   integration tests, and CI deploys it to a kind cluster on every change, but no team has run it
-  against real repositories, Jira or GitHub yet. Read the code before you give it credentials.
+  against real repositories or GitHub yet. Read the code before you give it credentials.
 </Aside>
 
 <p class="zunft-lead">
@@ -156,12 +156,12 @@ Zunft checks every change before QA sees it: it builds on the right commit, hold
 
 <CardGrid>
   <Card title="A chat that looks it up" icon="comment-alt">
-    Ask about your code, services and decisions. The model searches memory, every repository's
-    code and Jira, and each answer says what it rests on.
+    Ask about your code, services and decisions. The model searches memory and every repository's
+    code, and each answer says what it rests on.
   </Card>
   <Card title="Your tools, with the team's knowledge" icon="laptop">
-    Point your OpenCode at Zunft's model endpoint. The model gets memory, briefings, every
-    repository's code and Jira in reach, and Zunft shows what it looked up.
+    Point your OpenCode at Zunft's model endpoint. The model gets memory, briefings and every
+    repository's code in reach, and Zunft shows what it looked up.
   </Card>
   <Card title="Shared memory" icon="comment">
     Personal notes, and team knowledge a second engineer confirms, for agents and engineers alike.
@@ -179,7 +179,7 @@ Zunft checks every change before QA sees it: it builds on the right commit, hold
     Zunft.
   </Card>
   <Card title="Sources" icon="seti:git">
-    GitHub organisations, GitLab groups and Jira Data Center projects, all read-only. Writes go
+    GitHub organisations and GitLab groups, all read-only. Writes go
     through a GitHub App, after an ack.
   </Card>
   <Card title="Checks on everything outbound" icon="warning">
@@ -187,7 +187,7 @@ Zunft checks every change before QA sees it: it builds on the right commit, hold
     Presidio and a judge on your model.
   </Card>
   <Card title="Ready to deploy" icon="rocket">
-    One image and a Helm chart with Mem0, Presidio and SearXNG, and a kind cluster to try it on.
+    One image and a Helm chart with Presidio and SearXNG, and a kind cluster to try it on.
   </Card>
 </CardGrid>
 

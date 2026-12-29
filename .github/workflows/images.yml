@@ -24,7 +24,6 @@ jobs:
       matrix:
         include:
           - { name: zunft, file: images/zunft/Dockerfile, context: . }
-          - { name: zunft-mem0, file: mem0/Dockerfile, context: mem0 }
           - { name: zunft-runner, file: images/runner/Dockerfile, context: . }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -59,7 +59,7 @@ func TestStarts(t *testing.T) {
 	for cmd, probes := range map[string][]probe{
 		"serve": {{"api", "/healthz", 200}, {"api", "/readyz", 200}, {"api", "/api/me", 401}, {"ops", "/healthz", 200}, {"internal", "/llm/v1/models", 401}, {"internal", gitRefs, 404}},
 		"work":  {{"ops", "/healthz", 200}, {"ops", "/metrics", 200}, {"internal", gitRefs, 401}, {"internal", "/llm/v1/models", 404}},
-		"dev":   {{"api", "/healthz", 200}, {"ops", "/healthz", 200}, {"internal", "/llm/v1/models", 401}, {"internal", gitRefs, 401}, {"internal", "/fake-jira/rest/api/2/serverInfo", 401}},
+		"dev":   {{"api", "/healthz", 200}, {"ops", "/healthz", 200}, {"internal", "/llm/v1/models", 401}, {"internal", gitRefs, 401}},
 	} {
 		t.Run(cmd, func(t *testing.T) {
 			addrs := map[string]string{"api": freeAddr(t), "internal": freeAddr(t), "ops": freeAddr(t)}
@@ -67,8 +67,7 @@ func TestStarts(t *testing.T) {
 				"ZUNFT_DATABASE_URL": pool.Config().ConnString(), "ZUNFT_BASE_URL": "http://" + addrs["api"],
 				"ZUNFT_ADDR": addrs["api"], "ZUNFT_INTERNAL_ADDR": addrs["internal"], "ZUNFT_OPS_ADDR": addrs["ops"],
 				"ZUNFT_OIDC_ISSUER": idp.URL, "ZUNFT_OIDC_CLIENT_ID": "zunft", "ZUNFT_OIDC_CLIENT_SECRET": "secret",
-				"ZUNFT_MEM0_URL": "http://127.0.0.1:1", "ZUNFT_MEM0_TOKEN": "token",
-				"ZUNFT_LLM_URL": "fake", "ZUNFT_RUN_BACKEND": "none", "ZUNFT_FAKE_JIRA": "true",
+				"ZUNFT_LLM_URL": "fake", "ZUNFT_RUN_BACKEND": "none",
 				"ZUNFT_SECRET_KEY": "sfo47lojTEcM7UHP+rbygEL4npLsnqee6w7kSa2TKK4=", "ZUNFT_REPO_CACHE": t.TempDir(),
 			} {
 				t.Setenv(k, v)

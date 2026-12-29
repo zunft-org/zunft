@@ -34,11 +34,6 @@ func TestNames(t *testing.T) {
 		SELECT id, 'image', v, 'rule', 'active' FROM s, unnest(ARRAY['registry.corp.example:5000/payments/ledger-service', 'ghcr.io/acme-tools/ledger-service', 'nginx']) AS v`); err != nil {
 		t.Fatal(err)
 	}
-	// A Jira project: its server, name and components, and its issue keys.
-	if _, err := pool.Exec(t.Context(), `INSERT INTO jira_projects (url, project_key, name, components, token)
-		VALUES ('https://jira.corp.example', 'PAY', 'Payments Platform', ARRAY['Settlement', 'UI'], '\x00')`); err != nil {
-		t.Fatal(err)
-	}
 	s := egress.NewStore(pool)
 	falcon, err := s.Add(t.Context(), lena, "Project Falcon")
 	if err != nil {
@@ -59,7 +54,6 @@ func TestNames(t *testing.T) {
 		"Project Falcon": "manual", "billing-api": "repository", "acme-internal": "repository", "infra/api": "repository",
 		"infra": "repository", "git.corp.example": "git host", "Lena Hoffmann": "person", "Hoffmann": "person", "corp.example": "email domain",
 		"ledger-service": "service", "registry.corp.example": "image registry", "acme-tools": "image registry",
-		"jira.corp.example": "jira", "Payments Platform": "jira", "Settlement": "jira", "PAY": "issue key",
 	} {
 		if got[text] != source {
 			t.Errorf("%s: source %q, want %q", text, got[text], source)
@@ -67,9 +61,6 @@ func TestNames(t *testing.T) {
 	}
 	if _, ok := got["UI"]; ok {
 		t.Error("a component under four characters is too generic to keep")
-	}
-	if term, ok := egress.Match(terms, "rollback of PAY-412"); !ok || term.Source != "issue key" {
-		t.Errorf("an issue key: %+v, %v", term, ok)
 	}
 	if _, ok := got["ghcr.io"]; ok {
 		t.Error("a public registry is not an internal name")
@@ -115,9 +106,6 @@ func TestNames(t *testing.T) {
 	}
 	if b := kind("billing-api"); !b.Ordinary || b.Chosen || b.Fixed {
 		t.Errorf("billing-api: %+v", b)
-	}
-	if p := kind("Payments Platform"); !p.Ordinary {
-		t.Errorf("Payments Platform: %+v", p)
 	}
 	if h := kind("git.corp.example"); h.Ordinary || !h.Fixed {
 		t.Errorf("a host: %+v", h)

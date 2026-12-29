@@ -20,7 +20,7 @@ import (
 type Config struct {
 	// Listen address of the HTTP server (`serve` and `dev`).
 	Addr string `env:"ADDR" envDefault:":8070"`
-	// Listen address for what runs and Mem0 talk to, never routed through the ingress: the
+	// Listen address for what runs talk to, never routed through the ingress: the
 	// model proxy, MCP for runs and the runner API (server), the git proxy (worker).
 	InternalAddr string `env:"INTERNAL_ADDR" envDefault:":8071"`
 	// Listen address for Prometheus metrics and Go's profiler, for operators. Runs can't
@@ -42,15 +42,16 @@ type Config struct {
 	OIDCScopes       []string `env:"OIDC_SCOPES" envDefault:"openid,profile,email"`
 	OIDCGroupsClaim  string   `env:"OIDC_GROUPS_CLAIM" envDefault:"groups"`
 
-	// Zunft's Mem0 service (mem0/ in this repo), the memory engine, and the token Zunft
-	// sends to it.
-	Mem0URL   string `env:"MEM0_URL" envDefault:"http://localhost:8072"`
-	Mem0Token string `env:"MEM0_TOKEN"`
 	// Confirmed shared memory expires after this long unless someone confirms it again.
 	MemoryExpiry time.Duration `env:"MEMORY_EXPIRY" envDefault:"4320h"`
-	// The engine score a search hit needs to be relevant: hits below it are dropped, so a
-	// query that matches nothing doesn't suggest unrelated facts (D132). Calibrated with
-	// internal/memory/mem0_live_test.go against the real engine.
+	// Using an entry within this window measures its life: one confirmed entry that falls due
+	// but was used again within MemoryRenewal is renewed instead of retired.
+	MemoryRenewal time.Duration `env:"MEMORY_RENEWAL" envDefault:"2160h"`
+	// How many distinct sources an agent's or tool's observation must cite to be confirmed
+	// automatically; anything else waits for an engineer.
+	MemoryCorroboration int `env:"MEMORY_CORROBORATION" envDefault:"2"`
+	// The blended search score a hit needs to be relevant: hits below it are dropped, so a
+	// query that matches nothing doesn't suggest unrelated facts (D132).
 	MemoryMinScore float64 `env:"MEMORY_MIN_SCORE" envDefault:"0.4"`
 
 	// The model: an OpenAI-compatible endpoint such as a LiteLLM gateway (base URL ending
@@ -64,8 +65,6 @@ type Config struct {
 	// Empty: embeddings use LLM_URL too (and LLM_API_KEY).
 	LLMEmbeddingURL string `env:"LLM_EMBEDDING_URL"`
 	LLMEmbeddingKey string `env:"LLM_EMBEDDING_API_KEY"`
-	// The token Mem0 uses to call the model proxy (MEM0_LLM_API_KEY on Mem0's side).
-	LLMMem0Token string `env:"LLM_MEM0_TOKEN"`
 	// Scripted replies for the fake model (JSON, see internal/llm/fake.go). Optional.
 	LLMFakeScript string `env:"LLM_FAKE_SCRIPT"`
 
@@ -156,8 +155,8 @@ type Config struct {
 	// How runs reach Zunft's internal ports: the server's (model proxy, MCP, runner API) and
 	// the worker's (git proxy). Empty RunGitURL: the same as RunURL.
 	RunURL string `env:"RUN_URL" envDefault:"http://localhost:8071"`
-	// The server's internal address as the worker reaches it: the worker's own model calls (reading
-	// finished Jira issues) go through the server's model proxy.
+	// The server's internal address as the worker reaches it: the worker's own model calls go
+	// through the server's model proxy.
 	ServerURL string `env:"SERVER_URL" envDefault:"http://localhost:8071"`
 	RunGitURL string `env:"RUN_GIT_URL"`
 	// This worker's own internal address as sandboxes reach it: fetch sandboxes send their result
@@ -192,11 +191,8 @@ type Config struct {
 	// A public address runs must not reach: the runner checks its sandbox's isolation with it
 	// before it starts (Kubernetes and Docker). Empty skips the check.
 	RunIsolationProbe string `env:"RUN_ISOLATION_PROBE" envDefault:"1.1.1.1:443"`
-	// Local paths as repository remotes, and http servers for git and Jira, for development only.
+	// Local paths as repository remotes, and http servers for git, for development only.
 	AllowLocalRepos bool `env:"ALLOW_LOCAL_REPOS"`
-	// A fake Jira Data Center on the internal port (/fake-jira), with a made-up project, for
-	// trying Jira in development (zunft dev only).
-	FakeJira bool `env:"FAKE_JIRA"`
 	// The GitHub App (D33, step 5b): its ID and private key (PEM, or a file holding it), and the
 	// GitHub it lives on. Without an ID, Zunft works without the App: no pull requests, fetching
 	// with the sources' tokens.
@@ -353,11 +349,11 @@ func Load() (Config, error) {
 		return cfg, err
 	}
 	cfg.depCmds = parseDependencyCommands(cfg.DependencyCommands)
-	if u, err := url.Parse(cfg.Mem0URL); err != nil || u.Scheme == "" || u.Host == "" {
-		return cfg, fmt.Errorf("invalid ZUNFT_MEM0_URL %q: expected something like http://zunft-mem0:8000", cfg.Mem0URL)
-	}
 	if cfg.MemoryMinScore < 0 || cfg.MemoryMinScore > 1 {
 		return cfg, errors.New("ZUNFT_MEMORY_MIN_SCORE must be between 0 and 1")
+	}
+	if cfg.MemoryCorroboration < 1 {
+		return cfg, errors.New("ZUNFT_MEMORY_CORROBORATION must be at least 1")
 	}
 	if u, err := url.Parse(cfg.BaseURL); err != nil || u.Scheme == "" || u.Host == "" {
 		return cfg, fmt.Errorf("invalid ZUNFT_BASE_URL %q: expected something like https://zunft.example.com", cfg.BaseURL)
@@ -448,15 +444,6 @@ func minutes(s string) (int, error) {
 		return 0, fmt.Errorf("expected HH:MM, got %q", s)
 	}
 	return t.Hour()*60 + t.Minute(), nil
-}
-
-// RequireMem0 reports an error when the memory engine's token is missing. Server and worker
-// need it; migrations run without.
-func (c Config) RequireMem0() error {
-	if c.Mem0Token == "" {
-		return errors.New("the memory engine is not configured: set ZUNFT_MEM0_TOKEN (in development: `make dev-services` starts Mem0)")
-	}
-	return nil
 }
 
 // withFiles returns the environment with ZUNFT_X set from ZUNFT_X_FILE (trailing line

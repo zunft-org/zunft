@@ -46,7 +46,7 @@
 
 🧠 **Remembers what your team learns.** Personal notes, and team knowledge a second engineer confirms, in every agent's briefing.
 
-💻 **Works in your own editor.** Point OpenCode at Zunft with one address and a token. The model can then read every repository, search memory and Jira, and suggest a case for you to open.
+💻 **Works in your own editor.** Point OpenCode at Zunft with one address and a token. The model can then read every repository, search memory, and suggest a case for you to open.
 
 <br>
 
@@ -89,7 +89,7 @@ On a laptop with Go, Node, Docker and [Ollama](https://ollama.com). Zunft takes 
 ```sh
 git clone https://github.com/zunft-org/zunft && cd zunft
 ollama pull qwen3.5:4b && ollama pull qwen3-embedding:0.6b
-make dev-services runner-image   # once: Postgres, Keycloak, Mem0, … and the sandbox image
+make dev-services runner-image   # once: Postgres, Keycloak, … and the sandbox image
 make dev-fresh                   # Zunft, with the two repositories to work on
 make dev-web                     # in a second terminal: http://localhost:5175, log in as lena / password
 ```
@@ -104,10 +104,10 @@ Everything is at **[zunft-org.github.io/zunft](https://zunft-org.github.io/zunft
 ## Status
 
 > [!WARNING]
-> **Zunft is vibe coded and has not been tested in production.** Most of its code and documentation was written by an AI coding agent under human direction. It has unit and integration tests, and CI deploys it to a kind cluster on every change, but no team has run it against real repositories, Jira or GitHub yet. Treat it as an experiment and a reference design: read the code before you give it credentials.
+> **Zunft is vibe coded and has not been tested in production.** Most of its code and documentation was written by an AI coding agent under human direction. It has unit and integration tests, and CI deploys it to a kind cluster on every change, but no team has run it against real repositories or GitHub yet. Treat it as an experiment and a reference design: read the code before you give it credentials.
 
-**Built:** the six agents, cases and Work, a chat that answers from your code and knowledge, shared memory, the model endpoint for your editor, the model proxy, GitHub, GitLab and Jira Data Center as read-only sources, the GitHub App (pushes, pull requests ready to open, posted reviews, CI fixes), checked web tools, the Helm chart.
-**Next:** the SRE agent with Mimir, Loki and Alertmanager, the Architect's review mode, and writing to Jira. See the [roadmap](ROADMAP.md).
+**Built:** the six agents, cases and Work, a chat that answers from your code and knowledge, shared memory, the model endpoint for your editor, the model proxy, GitHub and GitLab as read-only sources, the GitHub App (pushes, pull requests ready to open, posted reviews, CI fixes), checked web tools, the Helm chart.
+**Next:** the SRE agent with Mimir, Loki and Alertmanager, and the Architect's review mode. See the [roadmap](ROADMAP.md).
 
 ## Contributing
 

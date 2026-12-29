@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	pgvector_go "github.com/pgvector/pgvector-go"
 )
 
 const countProposedMemory = `-- name: CountProposedMemory :one
@@ -32,25 +33,126 @@ func (q *Queries) DeleteMemory(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
-const expireMemory = `-- name: ExpireMemory :many
-UPDATE memory_entries SET status = 'expired', updated_at = now()
+const expireDue = `-- name: ExpireDue :many
+UPDATE memory_entries SET
+    status = CASE WHEN last_used_at IS NOT NULL AND last_used_at > $1::timestamptz
+                  THEN 'confirmed' ELSE 'expired' END,
+    expires_at = CASE WHEN last_used_at IS NOT NULL AND last_used_at > $1::timestamptz
+                      THEN $2::timestamptz ELSE expires_at END,
+    auto = true, reviewed_by = NULL, reviewed_by_name = 'auto', reviewed_at = now(), updated_at = now()
 WHERE status = 'confirmed' AND expires_at IS NOT NULL AND expires_at < now()
-RETURNING id
+RETURNING id, status
 `
 
-func (q *Queries) ExpireMemory(ctx context.Context) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, expireMemory)
+type ExpireDueParams struct {
+	RenewBefore  time.Time
+	RenewExpires time.Time
+}
+
+type ExpireDueRow struct {
+	ID     uuid.UUID
+	Status string
+}
+
+// Shared confirmed entries whose time is up: one used again since renew_before is renewed
+// (expires at renew_expires), one nobody used since auto-retires. The machine's call is
+// marked on the row (auto), so the UI can say who decided.
+func (q *Queries) ExpireDue(ctx context.Context, arg ExpireDueParams) ([]ExpireDueRow, error) {
+	rows, err := q.db.Query(ctx, expireDue, arg.RenewBefore, arg.RenewExpires)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []uuid.UUID{}
+	items := []ExpireDueRow{}
 	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
+		var i ExpireDueRow
+		if err := rows.Scan(&i.ID, &i.Status); err != nil {
 			return nil, err
 		}
-		items = append(items, id)
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const findSimilarMemory = `-- name: FindSimilarMemory :one
+SELECT id FROM memory_entries
+WHERE embedding IS NOT NULL
+  AND scope = $1::text
+  AND scope_ref = $2::text
+  AND (scope <> 'personal' OR owner_id = $3)
+  AND status IN ('confirmed', 'proposed')
+  AND (embedding <=> $4::vector) <= $5::double precision
+ORDER BY embedding <=> $4::vector
+LIMIT 1
+`
+
+type FindSimilarMemoryParams struct {
+	Scope         string
+	ScopeRef      string
+	OwnerID       *uuid.UUID
+	Embedding     pgvector_go.Vector
+	DedupDistance float64
+}
+
+// The nearest entry in the same scope that is close enough to count as the same fact: a
+// proposal that duplicates it is left out (dedup distance 0.05, see Service.Propose).
+func (q *Queries) FindSimilarMemory(ctx context.Context, arg FindSimilarMemoryParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, findSimilarMemory,
+		arg.Scope,
+		arg.ScopeRef,
+		arg.OwnerID,
+		arg.Embedding,
+		arg.DedupDistance,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const getMemoriesByIDs = `-- name: GetMemoriesByIDs :many
+SELECT id, content, scope, scope_ref, owner_id, status, source, source_links, proposed_by_kind, proposed_by_id, proposed_by_name, shared_from, created_at, updated_at, reviewed_by, reviewed_by_name, reviewed_at, review_note, expires_at, embedding, original_text, last_used_at, auto FROM memory_entries WHERE id = ANY($1::uuid[])
+`
+
+func (q *Queries) GetMemoriesByIDs(ctx context.Context, ids []uuid.UUID) ([]MemoryEntry, error) {
+	rows, err := q.db.Query(ctx, getMemoriesByIDs, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MemoryEntry{}
+	for rows.Next() {
+		var i MemoryEntry
+		if err := rows.Scan(
+			&i.ID,
+			&i.Content,
+			&i.Scope,
+			&i.ScopeRef,
+			&i.OwnerID,
+			&i.Status,
+			&i.Source,
+			&i.SourceLinks,
+			&i.ProposedByKind,
+			&i.ProposedByID,
+			&i.ProposedByName,
+			&i.SharedFrom,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ReviewedBy,
+			&i.ReviewedByName,
+			&i.ReviewedAt,
+			&i.ReviewNote,
+			&i.ExpiresAt,
+			&i.Embedding,
+			&i.OriginalText,
+			&i.LastUsedAt,
+			&i.Auto,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -59,7 +161,7 @@ func (q *Queries) ExpireMemory(ctx context.Context) ([]uuid.UUID, error) {
 }
 
 const getMemory = `-- name: GetMemory :one
-SELECT id, engine_id, content, scope, scope_ref, owner_id, status, source, source_links, proposed_by_kind, proposed_by_id, proposed_by_name, shared_from, created_at, updated_at, reviewed_by, reviewed_by_name, reviewed_at, review_note, expires_at FROM memory_entries WHERE id = $1
+SELECT id, content, scope, scope_ref, owner_id, status, source, source_links, proposed_by_kind, proposed_by_id, proposed_by_name, shared_from, created_at, updated_at, reviewed_by, reviewed_by_name, reviewed_at, review_note, expires_at, embedding, original_text, last_used_at, auto FROM memory_entries WHERE id = $1
 `
 
 func (q *Queries) GetMemory(ctx context.Context, id uuid.UUID) (MemoryEntry, error) {
@@ -67,7 +169,6 @@ func (q *Queries) GetMemory(ctx context.Context, id uuid.UUID) (MemoryEntry, err
 	var i MemoryEntry
 	err := row.Scan(
 		&i.ID,
-		&i.EngineID,
 		&i.Content,
 		&i.Scope,
 		&i.ScopeRef,
@@ -86,25 +187,31 @@ func (q *Queries) GetMemory(ctx context.Context, id uuid.UUID) (MemoryEntry, err
 		&i.ReviewedAt,
 		&i.ReviewNote,
 		&i.ExpiresAt,
+		&i.Embedding,
+		&i.OriginalText,
+		&i.LastUsedAt,
+		&i.Auto,
 	)
 	return i, err
 }
 
 const insertMemory = `-- name: InsertMemory :one
 INSERT INTO memory_entries (
-    engine_id, content, scope, scope_ref, owner_id, status, source, source_links,
-    proposed_by_kind, proposed_by_id, proposed_by_name, shared_from, expires_at
+    content, embedding, original_text, scope, scope_ref, owner_id, status, source, source_links,
+    proposed_by_kind, proposed_by_id, proposed_by_name, shared_from, expires_at, auto
 ) VALUES (
-    $1, $2, $3, $4, $5,
-    $6, $7, $8, $9,
-    $10, $11, $12, $13
+    $1, $2::vector, $3, $4,
+    $5, $6, $7, $8, $9,
+    $10, $11, $12,
+    $13, $14, $15
 )
-RETURNING id, engine_id, content, scope, scope_ref, owner_id, status, source, source_links, proposed_by_kind, proposed_by_id, proposed_by_name, shared_from, created_at, updated_at, reviewed_by, reviewed_by_name, reviewed_at, review_note, expires_at
+RETURNING id, content, scope, scope_ref, owner_id, status, source, source_links, proposed_by_kind, proposed_by_id, proposed_by_name, shared_from, created_at, updated_at, reviewed_by, reviewed_by_name, reviewed_at, review_note, expires_at, embedding, original_text, last_used_at, auto
 `
 
 type InsertMemoryParams struct {
-	EngineID       string
 	Content        string
+	Embedding      pgvector_go.Vector
+	OriginalText   string
 	Scope          string
 	ScopeRef       string
 	OwnerID        *uuid.UUID
@@ -116,12 +223,14 @@ type InsertMemoryParams struct {
 	ProposedByName string
 	SharedFrom     *uuid.UUID
 	ExpiresAt      *time.Time
+	Auto           bool
 }
 
 func (q *Queries) InsertMemory(ctx context.Context, arg InsertMemoryParams) (MemoryEntry, error) {
 	row := q.db.QueryRow(ctx, insertMemory,
-		arg.EngineID,
 		arg.Content,
+		arg.Embedding,
+		arg.OriginalText,
 		arg.Scope,
 		arg.ScopeRef,
 		arg.OwnerID,
@@ -133,11 +242,11 @@ func (q *Queries) InsertMemory(ctx context.Context, arg InsertMemoryParams) (Mem
 		arg.ProposedByName,
 		arg.SharedFrom,
 		arg.ExpiresAt,
+		arg.Auto,
 	)
 	var i MemoryEntry
 	err := row.Scan(
 		&i.ID,
-		&i.EngineID,
 		&i.Content,
 		&i.Scope,
 		&i.ScopeRef,
@@ -156,12 +265,62 @@ func (q *Queries) InsertMemory(ctx context.Context, arg InsertMemoryParams) (Mem
 		&i.ReviewedAt,
 		&i.ReviewNote,
 		&i.ExpiresAt,
+		&i.Embedding,
+		&i.OriginalText,
+		&i.LastUsedAt,
+		&i.Auto,
 	)
 	return i, err
 }
 
+const knownMemory = `-- name: KnownMemory :many
+SELECT content FROM memory_entries
+WHERE embedding IS NOT NULL AND scope <> 'personal' AND status IN ('confirmed', 'proposed')
+  AND (0.7 * (1 - (embedding <=> $1::vector)) +
+       0.3 * ts_rank(to_tsvector('english', content || ' ' || original_text),
+                     plainto_tsquery('english', $2::text))) >= $3::double precision
+ORDER BY (0.7 * (1 - (embedding <=> $1::vector)) +
+          0.3 * ts_rank(to_tsvector('english', content || ' ' || original_text),
+                        plainto_tsquery('english', $2::text))) DESC
+LIMIT $4
+`
+
+type KnownMemoryParams struct {
+	QueryEmbedding pgvector_go.Vector
+	QueryText      string
+	MinScore       float64
+	MaxRows        int32
+}
+
+// The shared entries that match the query, confirmed or waiting for review: what the team
+// knows already or soon will, so a proposal doesn't repeat it. Personal entries never count.
+func (q *Queries) KnownMemory(ctx context.Context, arg KnownMemoryParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, knownMemory,
+		arg.QueryEmbedding,
+		arg.QueryText,
+		arg.MinScore,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var content string
+		if err := rows.Scan(&content); err != nil {
+			return nil, err
+		}
+		items = append(items, content)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMemoryByStatusScope = `-- name: ListMemoryByStatusScope :many
-SELECT id, engine_id, content, scope, scope_ref, owner_id, status, source, source_links, proposed_by_kind, proposed_by_id, proposed_by_name, shared_from, created_at, updated_at, reviewed_by, reviewed_by_name, reviewed_at, review_note, expires_at FROM memory_entries
+SELECT id, content, scope, scope_ref, owner_id, status, source, source_links, proposed_by_kind, proposed_by_id, proposed_by_name, shared_from, created_at, updated_at, reviewed_by, reviewed_by_name, reviewed_at, review_note, expires_at, embedding, original_text, last_used_at, auto FROM memory_entries
 WHERE status = $1
   AND scope <> 'personal'
   AND ($2::text IS NULL OR scope = $2::text)
@@ -187,7 +346,6 @@ func (q *Queries) ListMemoryByStatusScope(ctx context.Context, arg ListMemoryByS
 		var i MemoryEntry
 		if err := rows.Scan(
 			&i.ID,
-			&i.EngineID,
 			&i.Content,
 			&i.Scope,
 			&i.ScopeRef,
@@ -206,6 +364,10 @@ func (q *Queries) ListMemoryByStatusScope(ctx context.Context, arg ListMemoryByS
 			&i.ReviewedAt,
 			&i.ReviewNote,
 			&i.ExpiresAt,
+			&i.Embedding,
+			&i.OriginalText,
+			&i.LastUsedAt,
+			&i.Auto,
 		); err != nil {
 			return nil, err
 		}
@@ -218,7 +380,7 @@ func (q *Queries) ListMemoryByStatusScope(ctx context.Context, arg ListMemoryByS
 }
 
 const listPersonalMemory = `-- name: ListPersonalMemory :many
-SELECT id, engine_id, content, scope, scope_ref, owner_id, status, source, source_links, proposed_by_kind, proposed_by_id, proposed_by_name, shared_from, created_at, updated_at, reviewed_by, reviewed_by_name, reviewed_at, review_note, expires_at FROM memory_entries
+SELECT id, content, scope, scope_ref, owner_id, status, source, source_links, proposed_by_kind, proposed_by_id, proposed_by_name, shared_from, created_at, updated_at, reviewed_by, reviewed_by_name, reviewed_at, review_note, expires_at, embedding, original_text, last_used_at, auto FROM memory_entries
 WHERE owner_id = $1 AND status = 'confirmed'
 ORDER BY created_at DESC
 LIMIT $2
@@ -240,7 +402,6 @@ func (q *Queries) ListPersonalMemory(ctx context.Context, arg ListPersonalMemory
 		var i MemoryEntry
 		if err := rows.Scan(
 			&i.ID,
-			&i.EngineID,
 			&i.Content,
 			&i.Scope,
 			&i.ScopeRef,
@@ -259,6 +420,10 @@ func (q *Queries) ListPersonalMemory(ctx context.Context, arg ListPersonalMemory
 			&i.ReviewedAt,
 			&i.ReviewNote,
 			&i.ExpiresAt,
+			&i.Embedding,
+			&i.OriginalText,
+			&i.LastUsedAt,
+			&i.Auto,
 		); err != nil {
 			return nil, err
 		}
@@ -270,26 +435,86 @@ func (q *Queries) ListPersonalMemory(ctx context.Context, arg ListPersonalMemory
 	return items, nil
 }
 
-const memoryByEngineIDs = `-- name: MemoryByEngineIDs :many
-SELECT id, engine_id, content, scope, scope_ref, owner_id, status, source, source_links, proposed_by_kind, proposed_by_id, proposed_by_name, shared_from, created_at, updated_at, reviewed_by, reviewed_by_name, reviewed_at, review_note, expires_at FROM memory_entries WHERE engine_id = ANY($1::text[])
+const searchMemory = `-- name: SearchMemory :many
+SELECT id, content, scope, scope_ref, status, source, source_links, proposed_by_kind,
+       proposed_by_id, proposed_by_name, shared_from, created_at, reviewed_by_name,
+       reviewed_at, review_note, expires_at, owner_id, original_text, auto, last_used_at,
+       (0.7 * (1 - (embedding <=> $1::vector)) +
+        0.3 * ts_rank(to_tsvector('english', content || ' ' || original_text),
+                      plainto_tsquery('english', $2::text)))::double precision AS score
+FROM memory_entries
+WHERE embedding IS NOT NULL
+  AND (($3::boolean AND status IN ('proposed', 'stale'))
+       OR (NOT $3::boolean AND status = 'confirmed'
+           AND (scope <> 'personal' OR owner_id = $4)))
+  AND ($5::text IS NULL OR scope = $5::text)
+  AND (0.7 * (1 - (embedding <=> $1::vector)) +
+       0.3 * ts_rank(to_tsvector('english', content || ' ' || original_text),
+                     plainto_tsquery('english', $2::text))) >= $6::double precision
+ORDER BY score DESC
+LIMIT $7
 `
 
-func (q *Queries) MemoryByEngineIDs(ctx context.Context, engineIds []string) ([]MemoryEntry, error) {
-	rows, err := q.db.Query(ctx, memoryByEngineIDs, engineIds)
+type SearchMemoryParams struct {
+	QueryEmbedding pgvector_go.Vector
+	QueryText      string
+	ForReview      bool
+	OwnerID        *uuid.UUID
+	Scope          *string
+	MinScore       float64
+	MaxRows        int32
+}
+
+type SearchMemoryRow struct {
+	ID             uuid.UUID
+	Content        string
+	Scope          string
+	ScopeRef       string
+	Status         string
+	Source         string
+	SourceLinks    []string
+	ProposedByKind string
+	ProposedByID   string
+	ProposedByName string
+	SharedFrom     *uuid.UUID
+	CreatedAt      time.Time
+	ReviewedByName string
+	ReviewedAt     *time.Time
+	ReviewNote     string
+	ExpiresAt      *time.Time
+	OwnerID        *uuid.UUID
+	OriginalText   string
+	Auto           bool
+	LastUsedAt     *time.Time
+	Score          float64
+}
+
+// The blended search: 0.7 * cosine similarity on the embedding, 0.3 * full-text rank over the
+// fact and the text it was written in. Hits below min_score are dropped, so a query that
+// matches nothing doesn't suggest unrelated facts. for_review searches proposals (what waits
+// for a person); otherwise only confirmed entries count, and personal ones only for their owner.
+func (q *Queries) SearchMemory(ctx context.Context, arg SearchMemoryParams) ([]SearchMemoryRow, error) {
+	rows, err := q.db.Query(ctx, searchMemory,
+		arg.QueryEmbedding,
+		arg.QueryText,
+		arg.ForReview,
+		arg.OwnerID,
+		arg.Scope,
+		arg.MinScore,
+		arg.MaxRows,
+	)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []MemoryEntry{}
+	items := []SearchMemoryRow{}
 	for rows.Next() {
-		var i MemoryEntry
+		var i SearchMemoryRow
 		if err := rows.Scan(
 			&i.ID,
-			&i.EngineID,
 			&i.Content,
 			&i.Scope,
 			&i.ScopeRef,
-			&i.OwnerID,
 			&i.Status,
 			&i.Source,
 			&i.SourceLinks,
@@ -298,12 +523,15 @@ func (q *Queries) MemoryByEngineIDs(ctx context.Context, engineIds []string) ([]
 			&i.ProposedByName,
 			&i.SharedFrom,
 			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.ReviewedBy,
 			&i.ReviewedByName,
 			&i.ReviewedAt,
 			&i.ReviewNote,
 			&i.ExpiresAt,
+			&i.OwnerID,
+			&i.OriginalText,
+			&i.Auto,
+			&i.LastUsedAt,
+			&i.Score,
 		); err != nil {
 			return nil, err
 		}
@@ -317,14 +545,17 @@ func (q *Queries) MemoryByEngineIDs(ctx context.Context, engineIds []string) ([]
 
 const setMemoryReview = `-- name: SetMemoryReview :one
 UPDATE memory_entries
-SET status = $1, reviewed_by = $2, reviewed_by_name = $3, reviewed_at = now(),
-    review_note = $4, expires_at = $5, updated_at = now()
-WHERE id = $6
-RETURNING id, engine_id, content, scope, scope_ref, owner_id, status, source, source_links, proposed_by_kind, proposed_by_id, proposed_by_name, shared_from, created_at, updated_at, reviewed_by, reviewed_by_name, reviewed_at, review_note, expires_at
+SET status = $1, auto = $2,
+    reviewed_by = $3, reviewed_by_name = $4,
+    reviewed_at = now(), review_note = $5, expires_at = $6,
+    updated_at = now()
+WHERE id = $7
+RETURNING id, content, scope, scope_ref, owner_id, status, source, source_links, proposed_by_kind, proposed_by_id, proposed_by_name, shared_from, created_at, updated_at, reviewed_by, reviewed_by_name, reviewed_at, review_note, expires_at, embedding, original_text, last_used_at, auto
 `
 
 type SetMemoryReviewParams struct {
 	Status         string
+	Auto           bool
 	ReviewedBy     *uuid.UUID
 	ReviewedByName string
 	ReviewNote     string
@@ -335,6 +566,7 @@ type SetMemoryReviewParams struct {
 func (q *Queries) SetMemoryReview(ctx context.Context, arg SetMemoryReviewParams) (MemoryEntry, error) {
 	row := q.db.QueryRow(ctx, setMemoryReview,
 		arg.Status,
+		arg.Auto,
 		arg.ReviewedBy,
 		arg.ReviewedByName,
 		arg.ReviewNote,
@@ -344,7 +576,6 @@ func (q *Queries) SetMemoryReview(ctx context.Context, arg SetMemoryReviewParams
 	var i MemoryEntry
 	err := row.Scan(
 		&i.ID,
-		&i.EngineID,
 		&i.Content,
 		&i.Scope,
 		&i.ScopeRef,
@@ -363,22 +594,38 @@ func (q *Queries) SetMemoryReview(ctx context.Context, arg SetMemoryReviewParams
 		&i.ReviewedAt,
 		&i.ReviewNote,
 		&i.ExpiresAt,
+		&i.Embedding,
+		&i.OriginalText,
+		&i.LastUsedAt,
+		&i.Auto,
 	)
 	return i, err
 }
 
+const touchMemories = `-- name: TouchMemories :exec
+UPDATE memory_entries SET last_used_at = now(), updated_at = now() WHERE id = ANY($1::uuid[])
+`
+
+// Using an entry means it stays: the renewal window is measured from here.
+func (q *Queries) TouchMemories(ctx context.Context, ids []uuid.UUID) error {
+	_, err := q.db.Exec(ctx, touchMemories, ids)
+	return err
+}
+
 const updateMemoryContent = `-- name: UpdateMemoryContent :one
 UPDATE memory_entries
-SET content = $1, scope = $2, scope_ref = $3, updated_at = now()
-WHERE id = $4
-RETURNING id, engine_id, content, scope, scope_ref, owner_id, status, source, source_links, proposed_by_kind, proposed_by_id, proposed_by_name, shared_from, created_at, updated_at, reviewed_by, reviewed_by_name, reviewed_at, review_note, expires_at
+SET content = $1, scope = $2, scope_ref = $3,
+    embedding = $4::vector, updated_at = now()
+WHERE id = $5
+RETURNING id, content, scope, scope_ref, owner_id, status, source, source_links, proposed_by_kind, proposed_by_id, proposed_by_name, shared_from, created_at, updated_at, reviewed_by, reviewed_by_name, reviewed_at, review_note, expires_at, embedding, original_text, last_used_at, auto
 `
 
 type UpdateMemoryContentParams struct {
-	Content  string
-	Scope    string
-	ScopeRef string
-	ID       uuid.UUID
+	Content   string
+	Scope     string
+	ScopeRef  string
+	Embedding pgvector_go.Vector
+	ID        uuid.UUID
 }
 
 func (q *Queries) UpdateMemoryContent(ctx context.Context, arg UpdateMemoryContentParams) (MemoryEntry, error) {
@@ -386,12 +633,12 @@ func (q *Queries) UpdateMemoryContent(ctx context.Context, arg UpdateMemoryConte
 		arg.Content,
 		arg.Scope,
 		arg.ScopeRef,
+		arg.Embedding,
 		arg.ID,
 	)
 	var i MemoryEntry
 	err := row.Scan(
 		&i.ID,
-		&i.EngineID,
 		&i.Content,
 		&i.Scope,
 		&i.ScopeRef,
@@ -410,6 +657,10 @@ func (q *Queries) UpdateMemoryContent(ctx context.Context, arg UpdateMemoryConte
 		&i.ReviewedAt,
 		&i.ReviewNote,
 		&i.ExpiresAt,
+		&i.Embedding,
+		&i.OriginalText,
+		&i.LastUsedAt,
+		&i.Auto,
 	)
 	return i, err
 }

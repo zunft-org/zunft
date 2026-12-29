@@ -197,8 +197,7 @@
 							class="text-primary hover:underline"
 						>
 							pull request #{item.reviewFix.number}
-						</a>.
-						Acking pushes the fix for their requested changes onto the same pull request.
+						</a>. Acking pushes the fix for their requested changes onto the same pull request.
 					</p>
 				{/if}
 				{#if finding}
@@ -214,7 +213,10 @@
 			</Section>
 		{/if}
 
-		<Section title="What the Engineer changed" rule={!!(item.findingId || item.checksFix || item.reviewFix)}>
+		<Section
+			title="What the Engineer changed"
+			rule={!!(item.findingId || item.checksFix || item.reviewFix)}
+		>
 			{#snippet note()}
 				<time datetime={item.createdAt} title={formatDateTime(item.createdAt)}>
 					{timeAgo(item.createdAt)}

@@ -50,7 +50,7 @@ You need Go 1.27, Node, Docker and [Ollama](https://ollama.com).
 2. **Start the services and build the run image** (the first time takes a few minutes):
 
    ```sh
-   make dev-services   # Postgres, Keycloak, Mem0, Presidio and SearXNG in Docker
+   make dev-services   # Postgres, Keycloak, Presidio and SearXNG in Docker
    make runner-image   # what agent runs execute in: OpenCode, git, Go, Python, language servers
    ```
 

@@ -96,7 +96,7 @@ spec:
       {{- if and (eq .Values.service.type "NodePort") .Values.service.nodePort }}
       nodePort: {{ .Values.service.nodePort }}
       {{- end }}
-    # The model proxy (for Mem0), MCP for runs and the runner API: never through the ingress.
+    # The model proxy, MCP for runs and the runner API: never through the ingress.
     - { name: internal, port: 8071, targetPort: internal }
     - { name: ops, port: 9070, targetPort: ops }
 {{- if gt (int .Values.server.replicas) 1 }}

@@ -37,7 +37,7 @@ Zunft makes each request itself; the sandbox still has no internet. OpenCode's o
 1. **Shape:** at most 120 characters, one line, so no code fits.
 2. **No encoded data and plain text:** no base64 or long hex, no invisible characters, no letters from mixed scripts.
 3. **No secrets:** gitleaks' rules.
-4. **No internal names:** repositories and their organisations, git hosts, services and registries from the catalog, Zunft's users, email domains, Jira projects and issue keys, and names engineers add (codenames, customers, hosts). Case, punctuation and spacing don't hide them. A name made only of ordinary words (Ledger, Payments) passes when written as plain words; the judge is told it's also an internal name.
+4. **No internal names:** repositories and their organisations, git hosts, services and registries from the catalog, Zunft's users, email domains, and names engineers add (codenames, customers, hosts). Case, punctuation and spacing don't hide them. A name made only of ordinary words (Ledger, Payments) passes when written as plain words; the judge is told it's also an internal name.
 5. **No internal code:** any 13 consecutive words from a repository's default branch.
 6. **No personal data:** Presidio, by pattern (email addresses, phone numbers, IPs, IBANs, card numbers).
 7. **Publishable:** your model applies the publish test. It fails closed: no answer means no request.

@@ -15,7 +15,6 @@ import (
 	"zunft/internal/core"
 	"zunft/internal/enum"
 	"zunft/internal/memory"
-	"zunft/internal/memory/memorytest"
 	"zunft/internal/runs"
 	"zunft/internal/testdb"
 	"zunft/internal/worker"
@@ -57,7 +56,7 @@ func TestRunEndedFollowsUp(t *testing.T) {
 		t.Fatalf("cancelling a run queues what follows its end: %d jobs, %v", queued, err)
 	}
 
-	e := &env{pool: pool, core: c, mem: memory.New(pool, memorytest.New(), time.Hour, memory.DefaultMinScore, slog.Default()), svc: svc, kube: &kube{}}
+	e := &env{pool: pool, core: c, mem: memory.New(pool, time.Hour, time.Hour, 2, memory.DefaultMinScore, slog.Default()), svc: svc, kube: &kube{}}
 	done := make(chan error, 1)
 	wctx, stop := context.WithCancel(ctx)
 	go func() {

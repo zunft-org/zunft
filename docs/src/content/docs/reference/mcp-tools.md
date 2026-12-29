@@ -15,7 +15,7 @@ Each tool's description tells the model when to use it.
 
 | Tool | Model endpoint | MCP | What it does |
 |---|:-:|:-:|---|
-| `get_briefing` | ✓ | ✓ | A start for a task, a Jira issue, a repository or a service: the services involved with owners and dependencies, the repository's guidelines, related memory, open findings and recent tasks. About 6k tokens |
+| `get_briefing` | ✓ | ✓ | A start for a task, a repository or a service: the services involved with owners and dependencies, the repository's guidelines, related memory, open findings and recent tasks. About 6k tokens |
 | `search_memory` | ✓ | ✓ | Searches memory by meaning and keywords: your personal entries and the team's confirmed ones |
 | `propose_memory` | ✓ | ✓ | Remembers a fact: personal by default, or proposed as `repo`, `team` or `global` |
 | `get_memory` | | ✓ | One entry with its provenance and review |
@@ -23,13 +23,12 @@ Each tool's description tells the model when to use it.
 | `get_repo_summary` | ✓ | ✓ | Zunft's summary of a repository |
 | `list_files`, `read_file`, `search_code` | ✓ | | The code of any repository Zunft knows, at its default branch, from the worker's clones: a directory's entries, a file's lines (400 a call), the lines that match a pattern (60 a call). `search_code` without a repository searches all of them (6 lines from each), and limits to files by name or glob (`go.mod`, `*.proto`) at any depth. This `search_code` searches Zunft's own repositories — not the run-side `search_code`, which searches public code on Sourcegraph |
 | `get_service` | ✓ | ✓ | One service's catalog entry: repositories, workloads, images, owners, dependencies, alert rules |
-| `search_jira`, `get_jira_issue` | ✓ | ✓ | Finds issues in the connected Jira projects by their words or key, and reads one. Through the model, only while a project is connected |
 | `suggest_case` | ✓ | | Suggests a case: a repository, a title and what should change. The person gets a link that opens **New case** filled in; nothing starts until they open it |
 | `get_case` | | ✓ | A case's current state: column, status, stage summaries, tickets and gates; name it by its id or its first 8 characters |
 
 ## For agent runs
 
-Every run gets the memory tools (`search_memory`, `get_memory`, `propose_memory`; confirmed entries only), `get_service`, `search_repos`, `get_repo_summary`, `search_jira`, `get_jira_issue` and `get_case`. Its briefing comes before it starts, so it has no `get_briefing`. Besides those:
+Every run gets the memory tools (`search_memory`, `get_memory`, `propose_memory`; confirmed entries only), `get_service`, `search_repos`, `get_repo_summary` and `get_case`. Its briefing comes before it starts, so it has no `get_briefing`. Besides those:
 
 | Tool | Who | What it does |
 |---|---|---|

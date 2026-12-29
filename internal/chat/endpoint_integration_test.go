@@ -75,7 +75,7 @@ func setup(t *testing.T) *hub {
 			t.Fatalf("git %v: %v: %s", args, err, out)
 		}
 	}
-	mem := memory.New(env.Pool, memorytest.New(), time.Hour, memory.DefaultMinScore, log)
+	mem := memory.New(env.Pool, time.Hour, time.Hour, 2, memory.DefaultMinScore, log).WithModel(memorytest.New().Embed, memorytest.New().Extract)
 	if _, err := mem.Propose(t.Context(), core.UserActor(env.User), &env.User, memory.ProposeInput{
 		Text: "billing-api retries failed payments three times", Scope: memory.Personal, Source: "test",
 	}); err != nil {

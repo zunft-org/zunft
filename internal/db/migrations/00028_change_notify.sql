@@ -21,7 +21,7 @@ BEGIN
 	FOREACH t IN ARRAY ARRAY[
 		'runs', 'findings', 'memory_entries', 'outbox_items', 'consults', 'services', 'service_facts',
 		'repos', 'repo_summaries', 'repo_audits', 'review_requests', 'reviews', 'cases', 'case_tasks',
-		'work_items', 'change_sets', 'jira_projects', 'jira_issues', 'sources', 'blocklist_terms',
+		'work_items', 'change_sets', 'sources', 'blocklist_terms',
 		'name_kinds', 'audit_log', 'worker_heartbeats', 'api_tokens'
 	] LOOP
 		EXECUTE format('CREATE TRIGGER %I AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON %I FOR EACH STATEMENT EXECUTE FUNCTION zunft_notify_change()', t || '_notify', t);
@@ -38,7 +38,7 @@ BEGIN
 	FOREACH t IN ARRAY ARRAY[
 		'runs', 'findings', 'memory_entries', 'outbox_items', 'consults', 'services', 'service_facts',
 		'repos', 'repo_summaries', 'repo_audits', 'review_requests', 'reviews', 'cases', 'case_tasks',
-		'work_items', 'change_sets', 'jira_projects', 'jira_issues', 'sources', 'blocklist_terms',
+		'work_items', 'change_sets', 'sources', 'blocklist_terms',
 		'name_kinds', 'audit_log', 'worker_heartbeats', 'api_tokens'
 	] LOOP
 		EXECUTE format('DROP TRIGGER %I ON %I', t || '_notify', t);

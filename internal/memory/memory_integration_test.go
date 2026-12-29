@@ -16,7 +16,7 @@ type env struct {
 	t                 *testing.T
 	c                 *core.Core
 	m                 *memory.Service
-	engine            *memorytest.Engine
+	model             *memorytest.Model
 	lena, jonas, mira core.User
 }
 
@@ -24,8 +24,8 @@ func setup(t *testing.T, expiry time.Duration) *env {
 	t.Helper()
 	pool := testdb.New(t)
 	c := core.New(pool, slog.Default())
-	engine := memorytest.New()
-	e := &env{t: t, c: c, m: memory.New(pool, engine, expiry, memory.DefaultMinScore, slog.Default()), engine: engine}
+	model := memorytest.New()
+	e := &env{t: t, c: c, m: memory.New(pool, expiry, time.Hour, 2, memory.DefaultMinScore, slog.Default()).WithModel(model.Embed, model.Extract), model: model}
 	for _, p := range []struct {
 		u    *core.User
 		name string
@@ -70,10 +70,10 @@ func TestPersonalMemoryIsPrivateAndNeedsNoReview(t *testing.T) {
 	if p.Status != "confirmed" || !p.Mine {
 		t.Fatalf("personal entry should be usable right away, got %+v", p)
 	}
-	if got := e.search(e.lena, "integration tests"); len(got) != 1 {
+	if got := e.search(e.lena, "Run make dev-services before the integration tests"); len(got) != 1 {
 		t.Errorf("owner should find their entry, got %d results", len(got))
 	}
-	if got := e.search(e.jonas, "integration tests"); len(got) != 0 {
+	if got := e.search(e.jonas, "Run make dev-services before the integration tests"); len(got) != 0 {
 		t.Errorf("others must not find a personal entry, got %+v", got)
 	}
 	if _, err := e.m.Get(t.Context(), e.jonas, p.ID); !errors.Is(err, core.ErrNotFound) {
@@ -93,7 +93,7 @@ func TestSharedMemoryNeedsASecondPerson(t *testing.T) {
 	if s.Status != "proposed" {
 		t.Fatalf("shared entries start as proposals, got %s", s.Status)
 	}
-	if got := e.search(e.mira, "ledger stub"); len(got) != 0 {
+	if got := e.search(e.mira, "billing-api's integration tests need the ledger stub running"); len(got) != 0 {
 		t.Error("an unreviewed entry must not show up in search")
 	}
 	if review, _ := e.m.List(t.Context(), e.mira, memory.ViewReview, 10); len(review) != 1 {
@@ -109,7 +109,7 @@ func TestSharedMemoryNeedsASecondPerson(t *testing.T) {
 	if c.Status != "confirmed" || c.ReviewedBy != "Jonas Weber" || c.ExpiresAt == nil {
 		t.Errorf("confirmed entry = %+v", c)
 	}
-	if got := e.search(e.mira, "ledger stub"); len(got) != 1 {
+	if got := e.search(e.mira, "billing-api's integration tests need the ledger stub running"); len(got) != 1 {
 		t.Errorf("a confirmed entry shows up for everyone, got %d", len(got))
 	}
 
@@ -169,7 +169,7 @@ func TestConfirmedEntriesExpire(t *testing.T) {
 	if n != 1 {
 		t.Fatalf("expired %d entries, want 1", n)
 	}
-	if got := e.search(e.jonas, "JSON"); len(got) != 0 {
+	if got := e.search(e.jonas, "All services log in JSON"); len(got) != 0 {
 		t.Error("expired entries must not show up in search")
 	}
 	again, err := e.m.Confirm(t.Context(), e.jonas, s.ID)
@@ -193,44 +193,80 @@ func TestValidation(t *testing.T) {
 	}
 }
 
-func TestEngineGroupsAndVerbatim(t *testing.T) {
+// Extraction turns a text into facts, and the text it was extracted from stays on each entry;
+// Verbatim keeps the text as written (no extraction); proposing the same fact again in a scope
+// the team already knows it in is deduplicated.
+func TestExtractionVerbatimAndDedup(t *testing.T) {
 	e := setup(t, time.Hour)
-	e.propose(e.lena, memory.Personal, "", "I like table-driven tests")
-	e.propose(e.lena, memory.Repo, " billing api ", "The ledger stub must run for integration tests")
-	team, err := e.m.Propose(t.Context(), core.UserActor(e.jonas), nil, memory.ProposeInput{
-		Text: "Every user-visible change goes behind a feature flag", Scope: memory.Team, Verbatim: true,
-	})
+	agent := core.Actor{Kind: "agent", ID: "run-1", Name: "indexer run"}
+	src := []string{"runs/run-1/summary.md", "runs/run-1/transcript.md"}
+
+	// A search with exact text finds the raw fallback too: never extract a second time.
+	multi := "The ledger stub starts before the integration tests. It reads the shared fixture file."
+	got, err := e.m.Propose(t.Context(), agent, nil, memory.ProposeInput{Text: multi, Scope: memory.Team, Source: "test", SourceLinks: src})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []memorytest.Add{
-		{Text: "I like table-driven tests", Opts: memory.AddOptions{Group: "personal:" + e.lena.ID.String()}},
-		{Text: "The ledger stub must run for integration tests", Opts: memory.AddOptions{Group: "repo:billing-api"}},
-		{Text: "Every user-visible change goes behind a feature flag", Opts: memory.AddOptions{Group: "team", Verbatim: true}},
-	}
-	if len(e.engine.Adds) != len(want) {
-		t.Fatalf("adds = %+v", e.engine.Adds)
-	}
-	for i, w := range want {
-		if e.engine.Adds[i] != w {
-			t.Errorf("add %d = %+v, want %+v", i, e.engine.Adds[i], w)
-		}
+	if len(got) != 1 || got[0].OriginalText != multi {
+		t.Errorf("one fact from the default extraction, with the original text: %+v", got)
 	}
 
-	// A shared copy is stored as it is, in the new scope's group.
+	// Two or more independent sources are an observation: with an agent, it is confirmed on
+	// the spot and lands in the automation feed.
+	if got[0].Status != "confirmed" || !got[0].Auto {
+		t.Errorf("an agent's observation with evidence is auto-confirmed: %+v", got[0])
+	}
+	feed, err := e.m.ListDecisions(t.Context(), "", 10)
+	if err != nil || len(feed) != 1 || feed[0].Kind != "confirmed" {
+		t.Errorf("the auto-confirm is in the automation feed: %+v, %v", feed, err)
+	}
+
+	// A sentence-splitting extraction stores one fact per sentence.
+	sentenceModel := memorytest.New()
+	sentenceModel.Sentences = true
+	e.m.WithModel(sentenceModel.Embed, sentenceModel.Extract)
+	parts, err := e.m.Propose(t.Context(), agent, nil, memory.ProposeInput{Text: multi, Scope: memory.Team, Source: "test", SourceLinks: src})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(parts) != 2 || parts[0].OriginalText != multi || parts[1].OriginalText != multi {
+		t.Errorf("one fact per sentence, the original text kept on each: %+v", parts)
+	}
+
+	// Verbatim: the text is the fact, as written.
+	e.m.WithModel(e.model.Embed, e.model.Extract)
+	v, err := e.m.Propose(t.Context(), core.UserActor(e.jonas), nil, memory.ProposeInput{Text: "Every user-visible change goes behind a feature flag", Scope: memory.Team, Verbatim: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(v) != 1 || v[0].Content != "Every user-visible change goes behind a feature flag" || v[0].OriginalText != v[0].Content {
+		t.Errorf("verbatim entry = %+v", v)
+	}
+
+	// The same fact, proposed again in the same scope, is left out.
+	again, err := e.m.Propose(t.Context(), agent, nil, memory.ProposeInput{Text: "Every user-visible change goes behind a feature flag", Scope: memory.Team, Source: "test", SourceLinks: src})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(again) != 0 {
+		t.Errorf("a second identical proposal is dropped as known, got %d entries", len(again))
+	}
+
+	// Share keeps the original text next to the shared copy.
 	p := e.propose(e.jonas, memory.Personal, "", "Combine errors with errors.Join")
-	if _, err := e.m.Share(t.Context(), e.jonas, p.ID, memory.Global, ""); err != nil {
+	shared, err := e.m.Share(t.Context(), e.jonas, p.ID, memory.Global, "")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if last := e.engine.Adds[len(e.engine.Adds)-1]; last.Opts != (memory.AddOptions{Group: "global", Verbatim: true}) {
-		t.Errorf("share add = %+v", last)
+	if shared.OriginalText == "" || shared.Status != "proposed" {
+		t.Errorf("shared entry keeps its text and starts as a proposal: %+v", shared)
 	}
 
-	// Rejecting removes the fact from the engine; Zunft keeps the record.
-	if _, err := e.m.Reject(t.Context(), e.lena, team[0].ID, ""); err != nil {
+	// Reject drops the entry; a rejected entry can't be rejected again.
+	if _, err := e.m.Reject(t.Context(), e.lena, v[0].ID, ""); err != nil {
 		t.Fatal(err)
 	}
-	if e.engine.Has("fake-3") {
-		t.Error("a rejected fact must leave the engine")
+	if _, err := e.m.Reject(t.Context(), e.jonas, v[0].ID, ""); err == nil {
+		t.Error("rejecting twice must fail")
 	}
 }

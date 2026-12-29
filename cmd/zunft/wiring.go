@@ -44,8 +44,6 @@ import (
 	"zunft/internal/githubapp/githubtest"
 	"zunft/internal/gitproxy"
 	"zunft/internal/indexer"
-	"zunft/internal/jira"
-	"zunft/internal/jira/jiratest"
 	"zunft/internal/llm"
 	"zunft/internal/mcpserver"
 	"zunft/internal/memory"
@@ -77,7 +75,6 @@ type zunft struct {
 	mem      *memory.Service
 	ag       agents.Set
 	sources  *sources.Service
-	jira     *jira.Service
 	cat      *catalog.Catalog
 	links    *relations.Service
 	findings *findings.Store
@@ -125,11 +122,7 @@ func agentsConfig(cfg config.Config) agents.Config {
 // build puts the services together, each on the ones it needs. Nothing runs yet.
 func build(cmd string, cfg config.Config, pool *pgxpool.Pool, log *slog.Logger) (*zunft, error) {
 	c := core.New(pool, log)
-	if err := cfg.RequireMem0(); err != nil {
-		return nil, err
-	}
-	engine := memory.NewMem0Engine(cfg.Mem0URL, cfg.Mem0Token)
-	mem := memory.New(pool, engine, cfg.MemoryExpiry, cfg.MemoryMinScore, log)
+	mem := memory.New(pool, cfg.MemoryExpiry, cfg.MemoryRenewal, cfg.MemoryCorroboration, cfg.MemoryMinScore, log)
 
 	reg := prometheus.NewRegistry()
 	reg.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
@@ -179,31 +172,6 @@ func build(cmd string, cfg config.Config, pool *pgxpool.Pool, log *slog.Logger) 
 		r, err := runSvc.Repo(ctx, id)
 		return r.Remote, err
 	}, gitauth.Lookup(srcSvc.Credential))
-	jiraSvc := jira.New(pool, jira.Config{Box: box, Queue: jobs, AllowHTTP: cfg.AllowLocalRepos}, log)
-	// The issues a task mentions go into its briefing over Jira (step 9d): whether any project
-	// is connected, as the prompt's Jira variable, and each mentioned issue's text, as Issues.
-	// The core never knows the tracker (D107); this hook is the wiring's.
-	runSvc.WithIssues(func(ctx context.Context, title, description, head string) (map[string]string, error) {
-		vars := map[string]string{}
-		connected, err := jiraSvc.Connected(ctx)
-		if err != nil || !connected {
-			return vars, err
-		}
-		vars["Jira"] = "yes"
-		issues, more, err := jiraSvc.Mentioned(ctx, title, description, head)
-		if err != nil {
-			return vars, err
-		}
-		var parts []string
-		for _, is := range issues {
-			parts = append(parts, strings.TrimSpace(is.Text(runs.BriefingIssueSize)))
-		}
-		if len(more) > 0 {
-			parts = append(parts, "Also mentioned: "+strings.Join(more, ", ")+". Read them with "+runs.ToolPrefix+"get_jira_issue.")
-		}
-		vars["Issues"] = strings.Join(parts, "\n\n")
-		return vars, nil
-	})
 	cache, err := repoCache(cfg, gitAuth)
 	if err != nil {
 		return nil, err
@@ -259,7 +227,7 @@ func build(cmd string, cfg config.Config, pool *pgxpool.Pool, log *slog.Logger) 
 	}}
 	return &zunft{
 		cmd: cmd, cfg: cfg, log: log, pool: pool, reg: reg, jobs: jobs,
-		core: c, mem: mem, ag: ag, sources: srcSvc, jira: jiraSvc, cat: cat, links: links, findings: findingStore, planner: planner,
+		core: c, mem: mem, ag: ag, sources: srcSvc, cat: cat, links: links, findings: findingStore, planner: planner,
 		outbox: outboxSvc, cases: casesSvc, pulls: pullsSvc, fakeGitHub: fakeGitHub, gitAuth: gitAuth, cache: cache,
 		names: names, prints: prints, metrics: metrics, store: store, chatStore: chatStore, localCode: localCode,
 		fetchDeps: fetchDeps, fetchEnv: fetchEnv,
@@ -282,11 +250,6 @@ func (z *zunft) run(ctx context.Context) error {
 		if f, err = z.front(ctx, g, internal); err != nil {
 			return err
 		}
-	}
-	if z.cmd == "dev" && cfg.FakeJira {
-		// A Jira Data Center with a made-up project, to try Jira without one (jiratest).
-		internal["/fake-jira/"] = http.StripPrefix("/fake-jira", jiratest.New("", jiratest.Sample()))
-		log.Info("fake Jira: project PAY at http://localhost" + cfg.InternalAddr + "/fake-jira, any token")
 	}
 	if z.fakeGitHub != nil {
 		internal["/fake-github/"] = http.StripPrefix("/fake-github", z.fakeGitHub)
@@ -334,23 +297,38 @@ func (z *zunft) front(ctx context.Context, g *errgroup.Group, internal map[strin
 		go checkModels(ctx, cfg, log)
 	}
 	internal["/llm/"] = http.StripPrefix("/llm", p)
+	// Memory's model calls go through the same proxy, in process, as Zunft's service: they take
+	// the memory priority, so embeddings and extraction stay cheap for runs and people.
+	memoryCaller := llm.Caller{Kind: "service", Name: "memory", Priority: llm.PriorityMemory}
+	z.mem.WithModel(
+		func(ctx context.Context, texts []string) ([][]float32, error) {
+			return p.Embed(ctx, memoryCaller, texts)
+		},
+		func(ctx context.Context, text string) ([]string, error) {
+			body, err := p.Complete(ctx, memoryCaller, memory.ExtractRequest(text))
+			if err != nil {
+				return nil, err
+			}
+			return memory.ExtractReply(body)
+		},
+	)
 	internal["/run/v1/"] = z.ag.Runs.RunnerAPI(z.ag.Engineer.ChangeRoutes, z.ag.Dependencies.DependencyRoutes, z.ag.QA.RunnerRoutes)
 	checker := egressChecker(cfg, z.names, z.prints, p)
 	tools, err := webTools(cfg, checker, log)
 	if err != nil {
 		return nil, err
 	}
-	internal["/run/mcp"] = mcpserver.RunHandler(z.ag, z.mem, tools, &mcpserver.Sources{Catalog: z.cat, Repos: z.ag.Runs, Summaries: z.ag.Indexer, Jira: z.jira, Cases: z.cases}, version, log)
+	internal["/run/mcp"] = mcpserver.RunHandler(z.ag, z.mem, tools, &mcpserver.Sources{Catalog: z.cat, Repos: z.ag.Runs, Summaries: z.ag.Indexer, Cases: z.cases}, version, log)
 
 	// The chat (D116): Zunft's tools in reach of the model, for people's harnesses at /v1/.
-	f.briefings = &briefing.Builder{Runs: z.ag.Runs, Indexer: z.ag.Indexer, Engineer: z.ag.Engineer, Catalog: z.cat, Findings: z.findings, Memory: z.mem, Jira: z.jira, BaseURL: cfg.BaseURL}
+	f.briefings = &briefing.Builder{Runs: z.ag.Runs, Indexer: z.ag.Indexer, Engineer: z.ag.Engineer, Catalog: z.cat, Findings: z.findings, Memory: z.mem, BaseURL: cfg.BaseURL}
 	var code coderead.Reader = z.localCode
 	if z.cmd == "serve" {
 		code = &coderead.Remote{Base: cfg.RunGitURL, Token: coderead.Token(cfg.SecretKey), Client: &http.Client{Timeout: time.Minute}}
 	}
 	engine := &chat.Engine{Model: p, Log: log, LookupRounds: cfg.ChatLookupRounds}
 	knowledge := &chat.Knowledge{
-		Memory: z.mem, Repos: z.ag.Runs, Summaries: z.ag.Indexer, Catalog: z.cat, Jira: z.jira, Briefings: f.briefings,
+		Memory: z.mem, Repos: z.ag.Runs, Summaries: z.ag.Indexer, Catalog: z.cat, Briefings: f.briefings,
 		Code: code, Cases: z.chatStore, BaseURL: cfg.BaseURL,
 	}
 	f.modelEndpoint = (&chat.Endpoint{Core: z.core, Proxy: p, Engine: engine, Knowledge: knowledge, Store: z.chatStore, Log: log}).Handler()
@@ -383,7 +361,7 @@ func (z *zunft) workerEndpoints(internal map[string]http.Handler) {
 func (z *zunft) apiServices(f *front) (api.Services, api.ExtraHandlers) {
 	cfg, log := z.cfg, z.log
 	return api.Services{
-		Core: z.core, Memory: z.mem, Capacity: llm.NewReports(z.pool, proxySettings(cfg)), Set: z.ag, Names: z.names, Outbox: z.outbox, Catalog: z.cat, Relations: z.links, Planner: z.planner, Findings: z.findings, Sources: z.sources, Jira: z.jira, Cases: z.cases, Chat: z.chatStore, Threads: f.threads, Version: version, ContextWindow: cfg.RunContextWindow,
+		Core: z.core, Memory: z.mem, Capacity: llm.NewReports(z.pool, proxySettings(cfg)), Set: z.ag, Names: z.names, Outbox: z.outbox, Catalog: z.cat, Relations: z.links, Planner: z.planner, Findings: z.findings, Sources: z.sources, Cases: z.cases, Chat: z.chatStore, Threads: f.threads, Version: version, ContextWindow: cfg.RunContextWindow,
 		RepoSync:   z.jobs.EnqueueRepoSync,
 		StartFixes: z.jobs.EnqueueFixSweep,
 		Log:        log,
@@ -396,7 +374,7 @@ func (z *zunft) apiServices(f *front) (api.Services, api.ExtraHandlers) {
 }
 
 // workerComplete is the worker's own model calls: through the server's proxy, with the worker's
-// token (derived from ZUNFT_SECRET_KEY), like the Jira learner's. Nil: no token, no calls.
+// token (derived from ZUNFT_SECRET_KEY). Nil: no token, no calls.
 func workerComplete(cfg config.Config) func(ctx context.Context, request []byte) ([]byte, error) {
 	if token := llm.WorkerToken(cfg.SecretKey); token != "" {
 		return llm.HTTPComplete(cfg.ServerURL, token)
@@ -407,19 +385,13 @@ func workerComplete(cfg config.Config) func(ctx context.Context, request []byte)
 // workerDeps is what the worker's jobs call.
 func (z *zunft) workerDeps() (worker.Deps, error) {
 	cfg, log := z.cfg, z.log
-	// Finished Jira issues are read by the internal model through the server's proxy, with
-	// the worker's token (derived from ZUNFT_SECRET_KEY).
-	var learner *jira.Learner
-	if token := llm.WorkerToken(cfg.SecretKey); token != "" {
-		learner = &jira.Learner{Jira: z.jira, Memory: z.mem, Complete: llm.HTTPComplete(cfg.ServerURL, token), ReasoningEffort: cfg.RunReasoningEffort}
-	}
 	backend, err := runBackend(cfg)
 	if err != nil {
 		return worker.Deps{}, err
 	}
 	retry := runs.Retry{After: cfg.RunRetryAfter, Times: cfg.RunRetries}
 	return worker.Deps{
-		Core: z.core, Memory: z.mem, LLM: z.store, Chat: z.chatStore, Set: z.ag, Cases: z.cases, Fetch: z.fetchDeps, GitAuth: z.gitAuth, Sources: z.sources, Jira: z.jira, JiraLearner: learner, Outbox: z.outbox,
+		Core: z.core, Memory: z.mem, LLM: z.store, Chat: z.chatStore, Set: z.ag, Cases: z.cases, Fetch: z.fetchDeps, GitAuth: z.gitAuth, Sources: z.sources, Outbox: z.outbox,
 		Cache: z.cache, RepoSyncInterval: cfg.RepoSyncInterval,
 		AfterSync: (&worker.Synced{Runs: z.ag.Runs, Engineer: z.ag.Engineer, Links: z.links, Prints: z.prints, Cache: z.cache, Version: version, Log: log}).After,
 		Backend:   backend, RunURL: cfg.RunURL, RunGitURL: cfg.RunGitURL, RunWorkers: cfg.RunWorkers,
@@ -607,7 +579,7 @@ func dependencies(cfg config.Config, cmd string) (*worker.FetchDeps, []string, e
 
 // modelAuth recognises Zunft's services and active runs.
 func modelAuth(cfg config.Config, runSvc *runs.Service) llm.Authenticate {
-	services := llm.ServiceTokens(cfg.LLMMem0Token, llm.WorkerToken(cfg.SecretKey))
+	services := llm.ServiceTokens(llm.WorkerToken(cfg.SecretKey))
 	return func(ctx context.Context, token string) (llm.Caller, bool) {
 		if c, ok := services(ctx, token); ok {
 			return c, true

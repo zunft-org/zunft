@@ -19,7 +19,7 @@ import (
 
 // Fake is the scripted fake model: an OpenAI-compatible endpoint inside Zunft, for UI work
 // and tests without any model (ZUNFT_LLM_URL=fake). It answers chat calls from a script,
-// stores Mem0's extraction input as one fact, and computes embeddings from the words of a
+// stores memory's extraction input as one fact, and computes embeddings from the words of a
 // text, so texts that share words are similar.
 type Fake struct {
 	script FakeScript
@@ -261,26 +261,26 @@ func (f *Fake) chat(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// mem0ExtractMarker is the line Zunft's memory service puts in the custom instructions of every
-// extraction call it makes (mem0/app.py). The fake recognises extraction by it, so a mem0ai
-// upgrade rewording the upstream "Memory Extractor" prompt can't silently change what dev and CI
-// see: without the marker, an extraction call would get the plain default instead of one fact.
-const mem0ExtractMarker = "zunft-mem0-extract"
+// memoryExtractMarker is the line Zunft's memory service puts in the instructions of every
+// extraction call it makes (internal/memory/extract.go). The fake recognises extraction by it,
+// so a provider or prompt rephrasing can't silently change what dev and CI see: without the
+// marker, an extraction call would get the plain default instead of one fact.
+const memoryExtractMarker = "zunft-memory-extract"
 
-// reply picks the answer: a scripted rule, Mem0's extraction, or the default.
+// reply picks the answer: a scripted rule, memory extraction, or the default.
 func (f *Fake) reply(lastUser string, jsonOut bool) string {
 	for _, r := range f.script.Rules {
 		if r.re.MatchString(lastUser) {
 			return r.Reply
 		}
 	}
-	if jsonOut && strings.Contains(lastUser, mem0ExtractMarker) {
-		// Mem0's extraction: keep the new messages as one fact.
-		var facts []map[string]string
-		if text := mem0NewMessages(lastUser); text != "" {
-			facts = append(facts, map[string]string{"id": "0", "text": text})
+	if jsonOut && strings.Contains(lastUser, memoryExtractMarker) {
+		// Memory's extraction: keep the new messages as one fact.
+		facts := []string{}
+		if text := memoryNewMessages(lastUser); text != "" {
+			facts = append(facts, text)
 		}
-		b, _ := json.Marshal(map[string]any{"memory": facts})
+		b, _ := json.Marshal(map[string]any{"facts": facts})
 		return string(b)
 	}
 	if jsonOut {
@@ -289,9 +289,9 @@ func (f *Fake) reply(lastUser string, jsonOut bool) string {
 	return fakeDefaultReply
 }
 
-// mem0NewMessages returns the text of the "## New Messages" section of Mem0's extraction
+// memoryNewMessages returns the text of the "## New Messages" section of memory's extraction
 // prompt, without the "user: " prefixes.
-func mem0NewMessages(prompt string) string {
+func memoryNewMessages(prompt string) string {
 	_, rest, ok := strings.Cut(prompt, "## New Messages\n")
 	if !ok {
 		return ""

@@ -10,13 +10,21 @@
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import MemoryEntryCard from '#lib/components/MemoryEntryCard.svelte';
+	import DecisionCard from '#lib/components/DecisionCard.svelte';
 	import MemoryDialogs, { type DialogKind } from '#lib/components/MemoryDialogs.svelte';
 	import type { MemoryEntry } from '#lib/api/client.js';
-	import { approvalsSummaryQuery, memoryQuery, type MemoryView } from '#lib/queries.js';
+	import {
+		approvalsSummaryQuery,
+		decisionKinds,
+		decisionsQuery,
+		memoryQuery,
+		type MemoryView
+	} from '#lib/queries.js';
 	import { act, memoryApi } from '#lib/memory.js';
 
-	// One tab per scope, widest last. Proposed memories wait in Work › To confirm (D106).
-	const tabs: { value: MemoryView; label: string; noun: string; hint: string }[] = [
+	// One tab per scope, widest last, and the Automation feed: what the machine decided on its
+	// own, with the evidence and a way back. Proposed memories wait in Work › To confirm (D106).
+	const tabs: { value: MemoryView | 'automation'; label: string; noun: string; hint: string }[] = [
 		{
 			value: 'personal',
 			label: 'Personal',
@@ -40,13 +48,20 @@
 			label: 'Global',
 			noun: 'global memory',
 			hint: 'Used by everyone on this Zunft.'
+		},
+		{
+			value: 'automation',
+			label: 'Automation',
+			noun: 'automation',
+			hint: 'What the machine confirmed, renewed or retired on its own, with the evidence and a way back.'
 		}
 	];
 
 	const qc = useQueryClient();
 	const toConfirm = `${resolve('/(app)/work')}?tab=confirm` as ResolvedPathname;
-	let view = $state<MemoryView>('personal');
+	let view = $state<MemoryView | 'automation'>('personal');
 	const tab = $derived(tabs.find((t) => t.value === view) ?? tabs[0]);
+	const automation = $derived(view === 'automation');
 
 	let search = $state('');
 	let q = $state('');
@@ -57,7 +72,12 @@
 		debounce = setTimeout(() => (q = next), 250);
 	});
 
-	const list = createQuery(() => memoryQuery(view, q));
+	const list = createQuery(() => ({
+		...memoryQuery(view === 'automation' ? 'personal' : view, q),
+		enabled: !automation
+	}));
+	let kind = $state<'all' | (typeof decisionKinds)[number]>('all');
+	const feed = createQuery(() => ({ ...decisionsQuery(kind), enabled: automation }));
 	const summary = createQuery(() => approvalsSummaryQuery());
 
 	let dialogEntry = $state<MemoryEntry | null>(null);
@@ -101,59 +121,93 @@
 				</Tabs.List>
 			</Tabs.Root>
 			<div class="relative w-full sm:w-72">
-				<Search
-					class="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-					aria-hidden="true"
-				/>
-				<Label for="mem-search" class="sr-only">Search {tab.noun}</Label>
-				<Input
-					id="mem-search"
-					type="search"
-					class="pl-8"
-					bind:value={search}
-					placeholder="Search {tab.noun}"
-				/>
+				{#if !automation}
+					<Search
+						class="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+						aria-hidden="true"
+					/>
+					<Label for="mem-search" class="sr-only">Search {tab.noun}</Label>
+					<Input
+						id="mem-search"
+						type="search"
+						class="pl-8"
+						bind:value={search}
+						placeholder="Search {tab.noun}"
+					/>
+				{/if}
 			</div>
 		</div>
 
 		<p class="text-sm text-muted-foreground">{tab.hint}</p>
 
-		{#if view === 'personal'}
-			<form class="flex flex-col gap-3 rounded-xl border bg-card p-5" onsubmit={add}>
-				<Label for="mem-new">Add to personal memory</Label>
-				<Textarea
-					id="mem-new"
-					bind:value={draft}
-					rows={2}
-					maxlength={4000}
-					placeholder="One self-contained fact, e.g. “Run make dev-services before the integration tests”"
-				/>
-				<div class="flex flex-wrap items-center justify-between gap-3">
-					<span class="text-xs text-muted-foreground">
-						Stored as written. Use Share to propose it to the team.
-					</span>
-					<Button type="submit" size="sm" disabled={!draft.trim()}>Add</Button>
-				</div>
-			</form>
-		{/if}
-
-		{#each list.data ?? [] as e (e.id)}
-			<div class="rounded-xl border bg-card p-5">
-				<MemoryEntryCard entry={e} open={open(e)} />
+		{#if automation}
+			<div class="flex flex-wrap gap-2">
+				<Button
+					size="sm"
+					variant={kind === 'all' ? 'default' : 'outline'}
+					onclick={() => (kind = 'all')}
+				>
+					All
+				</Button>
+				{#each decisionKinds as k (k)}
+					<Button size="sm" variant={kind === k ? 'default' : 'outline'} onclick={() => (kind = k)}>
+						{k === 'confirmed' ? 'Auto-confirmed' : k === 'retired' ? 'Auto-retired' : 'Renewed'}
+					</Button>
+				{/each}
 			</div>
+
+			{#each feed.data ?? [] as d (d.id)}
+				<div class="rounded-xl border bg-card p-5">
+					<DecisionCard decision={d} />
+				</div>
+			{:else}
+				<p class="rounded-xl border border-dashed p-8 text-center text-muted-foreground">
+					{#if feed.isPending}
+						Loading…
+					{:else}
+						Nothing here yet. Shared observations with enough evidence are confirmed automatically,
+						and confirmed entries renew by use.
+					{/if}
+				</p>
+			{/each}
 		{:else}
-			<p class="rounded-xl border border-dashed p-8 text-center text-muted-foreground">
-				{#if list.isPending}
-					Loading…
-				{:else if q}
-					No results for “{q}”.
-				{:else if view === 'personal'}
-					No personal memories.
-				{:else}
-					No confirmed memories in this scope.
-				{/if}
-			</p>
-		{/each}
+			{#if view === 'personal'}
+				<form class="flex flex-col gap-3 rounded-xl border bg-card p-5" onsubmit={add}>
+					<Label for="mem-new">Add to personal memory</Label>
+					<Textarea
+						id="mem-new"
+						bind:value={draft}
+						rows={2}
+						maxlength={4000}
+						placeholder="One self-contained fact, e.g. “Run make dev-services before the integration tests”"
+					/>
+					<div class="flex flex-wrap items-center justify-between gap-3">
+						<span class="text-xs text-muted-foreground">
+							Stored as written. Use Share to propose it to the team.
+						</span>
+						<Button type="submit" size="sm" disabled={!draft.trim()}>Add</Button>
+					</div>
+				</form>
+			{/if}
+
+			{#each list.data ?? [] as e (e.id)}
+				<div class="rounded-xl border bg-card p-5">
+					<MemoryEntryCard entry={e} open={open(e)} />
+				</div>
+			{:else}
+				<p class="rounded-xl border border-dashed p-8 text-center text-muted-foreground">
+					{#if list.isPending}
+						Loading…
+					{:else if q}
+						No results for “{q}”.
+					{:else if view === 'personal'}
+						No personal memories.
+					{:else}
+						No confirmed memories in this scope.
+					{/if}
+				</p>
+			{/each}
+		{/if}
 
 		{#if summary.data?.memory}
 			<p class="text-sm text-muted-foreground">
@@ -163,7 +217,7 @@
 				<a href={toConfirm} class="text-primary hover:underline"> Work › To confirm </a>.
 			</p>
 		{/if}
-		{#if view !== 'personal'}
+		{#if view !== 'personal' && !automation}
 			<p class="text-sm text-muted-foreground">Shared memories expire unless confirmed again.</p>
 		{/if}
 	</div>

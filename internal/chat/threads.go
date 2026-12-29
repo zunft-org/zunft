@@ -44,13 +44,13 @@ const maxQuestion = 20000
 // ChatInstructions are the system prompt of the chat in the UI.
 const ChatInstructions = `You are the chat of Zunft, this company's AI hub. People here ask you about the company's code, services, decisions and ways of working, and anything else.
 
-Your tools read what the company knows: the team's memory, every repository with its summary and its code, the services, and Jira where it's connected. They only read.
+Your tools read what the company knows: the team's memory, every repository with its summary and its code, and the services. They only read.
 - For a question about the company, look it up before you answer. Don't answer such a question from memory.
 - The repositories are listed below. For a question about one of them, read its summary first, then the files that matter.
 - For a question across repositories ("which of our services use X", "what do we use for Y"), search the code of all repositories at once: ` + Prefix + `search_code without a repository, limited to the files that tell, such as go.mod, package.json, pyproject.toml, Dockerfile or *.proto.
 - When a lookup finds nothing, try another way before you answer: other words, the list of repositories, a summary, a search of all repositories. Answer with what you found, and say what you couldn't find.
 - Never ask the person to look something up, or to give you words to search for: you have the tools. Ask only when the question itself is unclear.
-- Say what the answer rests on: the repository, the file and its lines, the Jira issue's key, or the team's memory.
+- Say what the answer rests on: the repository, the file and its lines, or the team's memory.
 - Don't make up files, functions or decisions.
 - A question that has nothing to do with the company (explain a concept, write a text) you answer directly, without tools.
 - When the person and you agree that something should be built or changed in one of the company's repositories, offer to suggest it as a case with ` + Prefix + `suggest_case. It only suggests: the person opens the case in Zunft themselves, and Zunft's agents plan and implement it then. Suggest once they agree, not before.
@@ -161,7 +161,6 @@ func (t *Threads) Get(ctx context.Context, u core.User, id uuid.UUID) (Thread, e
 	if err != nil {
 		return Thread{}, err
 	}
-	keys := t.issueKeys(ctx)
 	var listed []string // the repositories' names, as the model's list gives them
 	if all, err := t.Knowledge.Catalogue(ctx); err == nil {
 		for _, r := range all {
@@ -204,7 +203,7 @@ func (t *Threads) Get(ctx context.Context, u core.User, id uuid.UUID) (Thread, e
 			turn.Basis = "model"
 		}
 		sourced = sourced || found
-		turn.Unchecked = unchecked(turn.Answer, shown, keys)
+		turn.Unchecked = unchecked(turn.Answer, shown)
 		out.Turns[i] = turn
 	}
 	return out, nil
@@ -219,34 +218,17 @@ func (t *Threads) Delete(ctx context.Context, u core.User, id uuid.UUID) error {
 	return err
 }
 
-// issueKeys are the keys of the connected Jira projects: what an issue's key starts with.
-func (t *Threads) issueKeys(ctx context.Context) []string {
-	if t.Knowledge == nil || t.Knowledge.Jira == nil {
-		return nil
-	}
-	projects, err := t.Knowledge.Jira.List(ctx)
-	if err != nil {
-		return nil
-	}
-	keys := make([]string, len(projects))
-	for i, p := range projects {
-		keys[i] = p.Key
-	}
-	return keys
-}
-
+// unchecked lists the files an answer names that nothing shown to the model in the thread
+// contains: not a tool's result, not the person's own words. The model may be right about them
+// all the same; nobody checked. Evidence decides, the model explains.
 var (
 	urlLike = regexp.MustCompile(`https?://\S+`)
 	// A file by its name: with directories or without, with an ending code and configuration
 	// files have, and maybe a line.
-	fileLike  = regexp.MustCompile(`(?:[\w.@-]+/)*[\w.@-]+\.(?:go|mod|sum|py|toml|cfg|ts|tsx|js|jsx|mjs|svelte|vue|java|kt|scala|rb|rs|c|h|cc|cpp|hpp|cs|php|swift|sh|bash|sql|proto|tf|yaml|yml|json|xml|ini|env|md|txt|html|css|scss|gradle|lock)\b`)
-	issueLike = regexp.MustCompile(`\b([A-Z][A-Z0-9]{1,9})-\d+\b`)
+	fileLike = regexp.MustCompile(`(?:[\w.@-]+/)*[\w.@-]+\.(?:go|mod|sum|py|toml|cfg|ts|tsx|js|jsx|mjs|svelte|vue|java|kt|scala|rb|rs|c|h|cc|cpp|hpp|cs|php|swift|sh|bash|sql|proto|tf|yaml|yml|json|xml|ini|env|md|txt|html|css|scss|gradle|lock)\b`)
 )
 
-// unchecked lists the files and Jira issues an answer names that nothing shown to the model in
-// the thread contains: not a tool's result, not the person's own words. The model may be right
-// about them all the same; nobody checked. Evidence decides, the model explains.
-func unchecked(answer string, shown []string, issueKeys []string) []string {
+func unchecked(answer string, shown []string) []string {
 	if strings.TrimSpace(answer) == "" {
 		return []string{}
 	}
@@ -283,11 +265,6 @@ func unchecked(answer string, shown []string, issueKeys []string) []string {
 		}
 		if f != "" {
 			add(f)
-		}
-	}
-	for _, m := range issueLike.FindAllStringSubmatch(text, -1) {
-		if slices.Contains(issueKeys, m[1]) {
-			add(m[0])
 		}
 	}
 	return out

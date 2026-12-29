@@ -5,12 +5,12 @@ description: How Zunft shares your model with your engineers - one priority queu
 
 Zunft is designed for a mid-size open-weight model that the team's engineers use too, from their own OpenCode, and that may never have been load-tested. Long-context runs use a lot of GPU memory for cached context: one GPU may serve only a few near-full-context requests at once. So Zunft **starts conservatively, measures, and backs off** as soon as the model slows down. Engineers come first.
 
-Every model call from an agent run, from Mem0 and from Zunft's own work goes through the **model proxy** in the server: an OpenAI-compatible endpoint (`/llm/v1`) on the internal port, which the ingress never routes to. It holds the only model credentials.
+Every model call from an agent run, from memory's extraction and embeddings, and from Zunft's own work goes through the **model proxy** in the server: an OpenAI-compatible endpoint (`/llm/v1`) on the internal port, which the ingress never routes to. It holds the only model credentials.
 
 ## What happens to a call
 
 ```
-OpenCode in a run, or Mem0
+OpenCode in a run, or memory's extraction
    │  POST /llm/v1/chat/completions   (API key = run token or service token)
    ▼
 Zunft's model proxy (any server replica)
@@ -36,10 +36,10 @@ Zunft's model proxy (any server replica)
 
 Chat calls queue by priority, highest first:
 
-1. Mem0's fact extraction (an engineer's tool is waiting for it)
+1. Memory's fact extraction (an engineer's tool is waiting for it)
 2. QA runs, including the parts of large reviews, and the egress judge
 3. Architect, Engineer and Compactor runs
-4. Indexer and Auditor runs, and reading finished Jira issues
+4. Indexer and Auditor runs, and memory's sweep
 
 A waiting call moves up one class every 30 seconds, so low-priority work is delayed by a busy model but never starved. Time a run waits for a slot doesn't use up its time limit, up to three times the limit.
 
@@ -60,7 +60,7 @@ The limit holds for all server replicas together: they share one gate in Postgre
 
 ## Why not let runs call the gateway directly?
 
-LiteLLM can cap a key's parallel requests and spend, but it knows nothing about runs or priorities. It can't put a pull request's review ahead of a nightly audit, back off when the model slows down, stop a cancelled run, or tie a call to a run's transcript. The proxy also means runs and Mem0 hold no gateway credentials, and runs need no network destination besides Zunft.
+LiteLLM can cap a key's parallel requests and spend, but it knows nothing about runs or priorities. It can't put a pull request's review ahead of a nightly audit, back off when the model slows down, stop a cancelled run, or tie a call to a run's transcript. The proxy also means runs and memory hold no gateway credentials, and runs need no network destination besides Zunft.
 
 It isn't a second gateway: your gateway still routes models. Engineers' laptops talk to it directly, or use the model through Zunft's model endpoint, which calls this proxy.
 

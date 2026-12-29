@@ -65,12 +65,10 @@
 		manual: 'added by hand',
 		repository: 'repository',
 		service: 'service',
-		jira: 'Jira',
 		person: 'person',
 		'email domain': 'email domain',
 		'git host': 'git host',
-		'image registry': 'image registry',
-		'issue key': 'Jira issue keys'
+		'image registry': 'image registry'
 	};
 	const chipClass = (n: InternalName) =>
 		cn(
@@ -79,7 +77,7 @@
 				? 'border-dashed border-muted-foreground/50 bg-card'
 				: 'border-transparent bg-muted'
 		);
-	const label = (n: InternalName) => (n.source === 'issue key' ? `${n.text}-123` : n.text);
+	const label = (n: InternalName) => n.text;
 </script>
 
 {#snippet chip(n: InternalName)}
@@ -177,10 +175,10 @@
 			<Card.Header>
 				<Card.Title>Known to Zunft</Card.Title>
 				<Card.Description>
-					From repositories, services, Jira, people, email domains and hosts: {distinctive.length}
+					From repositories, services, people, email domains and hosts: {distinctive.length}
 					distinctive, {ordinary.length} made of ordinary words. Zunft tells them apart with English and
-					German word lists; choose otherwise by clicking a name. Hosts, people and issue keys are always
-					distinctive.
+					German word lists; choose otherwise by clicking a name. Hosts, people and image registries are
+					always distinctive.
 				</Card.Description>
 			</Card.Header>
 			<Card.Content class="flex flex-col gap-5 text-sm">

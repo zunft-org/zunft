@@ -5,7 +5,7 @@ description: What Zunft does for an engineering team, the rules it keeps, and wh
 
 Zunft is a self-hosted AI hub for an engineering team. It runs in your Kubernetes cluster and puts a model you host yourself to work: specialised agents plan and implement changes, review pull requests, summarise and audit repositories, and remember what the team has learned. Everything they want to write outside Zunft waits for an engineer's ack.
 
-It's built for teams whose code must stay on internal models: a mid-size open-weight model (such as a 27B Qwen) behind LiteLLM, vLLM or Ollama, repositories on GitHub or GitLab, and optionally Jira Data Center.
+It's built for teams whose code must stay on internal models: a mid-size open-weight model (such as a 27B Qwen) behind LiteLLM, vLLM or Ollama, and repositories on GitHub or GitLab.
 
 ## Two rules hold everywhere
 
@@ -25,7 +25,7 @@ It's built for teams whose code must stay on internal models: a mid-size open-we
 
 **It remembers.** Engineers keep personal notes and propose team knowledge, which a second engineer confirms.
 
-**It works inside your own tools.** Point your OpenCode at Zunft's model endpoint, with one address and a token. You get the internal model with Zunft's tools in reach: memory, briefings, every repository's summary and code, the service catalog and Jira. Zunft runs them, shows what it looked up, and the model can suggest a case for you to open. Or keep your own model address and add Zunft as an MCP server. See [Connect your laptop](../guides/laptop.md).
+**It works inside your own tools.** Point your OpenCode at Zunft's model endpoint, with one address and a token. You get the internal model with Zunft's tools in reach: memory, briefings, every repository's summary and code, and the service catalog. Zunft runs them, shows what it looked up, and the model can suggest a case for you to open. Or keep your own model address and add Zunft as an MCP server. See [Connect your laptop](../guides/laptop.md).
 
 ## How it fits together
 
@@ -36,7 +36,7 @@ flowchart TB
   server["<b>Zunft server</b><br/>UI · API · MCP · model proxy"]
   worker["<b>Zunft worker</b><br/>jobs · git proxy · outbox"]
   model["Your model"]
-  git["GitHub · GitLab · Jira"]
+  git["GitHub · GitLab"]
   people --> server
   runs -- "model, tools" --> server
   runs -- "read-only clone" --> worker
@@ -44,7 +44,7 @@ flowchart TB
   worker -- "reads; writes after an ack" --> git
 ```
 
-A run reaches nothing but Zunft: the model goes through Zunft's model proxy, code comes through a read-only git proxy, and context comes from Zunft's tools over MCP. Only the worker talks to GitHub, GitLab and Jira, and it writes only what someone acked. [Agent runs](../concepts/runs.md) explains the details.
+A run reaches nothing but Zunft: the model goes through Zunft's model proxy, code comes through a read-only git proxy, and context comes from Zunft's tools over MCP. Only the worker talks to GitHub and GitLab, and it writes only what someone acked. [Agent runs](../concepts/runs.md) explains the details.
 
 ## Principles
 
@@ -54,18 +54,18 @@ A run reaches nothing but Zunft: the model goes through Zunft's model proxy, cod
 4. **Evidence decides, the LLM explains.** Zunft checks what agents claim against the code before anyone sees it.
 5. **Context beats model size.** A good briefing matters more than a bigger model.
 6. **Split big work, never squeeze it.**
-7. **Reuse before build.** OpenCode runs the agents, Mem0 keeps memory, Presidio and gitleaks check what leaves, River queues the jobs; Zunft is the glue.
+7. **Reuse before build.** OpenCode runs the agents, Postgres keeps memory, Presidio and gitleaks check what leaves, River queues the jobs; Zunft is the glue.
 8. **Everything is auditable.**
 
 ## What works today, and what doesn't yet
 
 :::caution[Not tested in production]
-Zunft was written almost entirely by an AI coding agent under human direction. It has unit and integration tests, and CI deploys it to a local kind cluster on every change, but no team has run it against real repositories, Jira or GitHub yet. Treat it as an experiment and a reference design.
+Zunft was written almost entirely by an AI coding agent under human direction. It has unit and integration tests, and CI deploys it to a local kind cluster on every change, but no team has run it against real repositories or GitHub yet. Treat it as an experiment and a reference design.
 :::
 
-**Built:** the Architect (plan mode), Engineer, QA, Indexer, Auditor and Compactor; cases and Work; a [chat](../concepts/chat.md) that answers from the company's code and knowledge; the shared memory; the model endpoint for engineers' own tools; the model proxy; git servers and Jira Data Center as read-only sources; the outbox with the GitHub App (pushes, pull requests for a person to open, posted reviews, fixes for failing CI); the agents' web tools and their egress checks; the Helm chart and the kind cluster.
+**Built:** the Architect (plan mode), Engineer, QA, Indexer, Auditor and Compactor; cases and Work; a [chat](../concepts/chat.md) that answers from the company's code and knowledge; the shared memory; the model endpoint for engineers' own tools; the model proxy; git servers as read-only sources; the outbox with the GitHub App (pushes, pull requests for a person to open, posted reviews, fixes for failing CI); the agents' web tools and their egress checks; the Helm chart and the kind cluster.
 
-**Designed, not built yet:** the SRE agent and ingestion from Mimir, Loki, Alertmanager and Kubernetes; the Architect's review mode; writing to Jira; the rest of the work organizer (explorations, design discussions). [The full design](../project/design.md) describes them, and the [roadmap](../../../../../ROADMAP.md) tracks them.
+**Designed, not built yet:** the SRE agent and ingestion from Mimir, Loki, Alertmanager and Kubernetes; the Architect's review mode; the rest of the work organizer (explorations, design discussions). [The full design](../project/design.md) describes them, and the [roadmap](../../../../../ROADMAP.md) tracks them.
 
 ## Next
 

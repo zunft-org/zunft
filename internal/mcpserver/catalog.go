@@ -13,7 +13,6 @@ import (
 	"zunft/internal/catalog"
 	"zunft/internal/core"
 	"zunft/internal/indexer"
-	"zunft/internal/jira"
 	"zunft/internal/runs"
 )
 
@@ -25,14 +24,12 @@ type Sources struct {
 	// Repos and Summaries: search_repos and get_repo_summary, over the repositories' summaries.
 	Repos     *runs.Service
 	Summaries *indexer.Service
-	// Jira: search_jira and get_jira_issue, over the connected projects' issues.
-	Jira *jira.Service
 	// Cases: get_case, over the case read model (D101).
 	Cases *cases.Service
 }
 
 type briefingIn struct {
-	Ticket  string `json:"ticket,omitempty" jsonschema:"A ticket: a Jira issue's key, e.g. PAY-123; or a Zunft ticket's ID, or its first 8 characters as in branch names zunft/<id>-…"`
+	Ticket  string `json:"ticket,omitempty" jsonschema:"A ticket: a Zunft ticket's ID, or its first 8 characters as in branch names zunft/<id>-…"`
 	Repo    string `json:"repo,omitempty" jsonschema:"A repository, e.g. billing-api"`
 	Service string `json:"service,omitempty" jsonschema:"A service from the catalog"`
 }
@@ -112,7 +109,7 @@ func (s *server) addBriefingTool(srv *mcp.Server, src *Sources) {
 	}
 	addTool(srv, &mcp.Tool{
 		Name:        "get_briefing",
-		Description: "Get a briefing before working on something: the ticket (a Jira issue or a Zunft ticket), the Jira issues it mentions, the services it touches (owners, workloads, dependencies), the repository's summary and guidelines, related memory, open findings and recent work. Name a ticket, a repository or a service.",
+		Description: "Get a briefing before working on something: the ticket, the services it touches (owners, workloads, dependencies), the repository's summary and guidelines, related memory, open findings and recent work. Name a ticket, a repository or a service.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in briefingIn) (*mcp.CallToolResult, briefingOut, error) {
 		u, err := userOf(req)
 		if err != nil {
