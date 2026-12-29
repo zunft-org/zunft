@@ -36,6 +36,12 @@ llm:
   embeddingModel: ""
   embeddingURL: ""
   embeddingAPIKey: ""
+  # Dimension of the memory column's vectors (ZUNFT_LLM_EMBEDDING_DIMS). Must match the
+  # embedding model: qwen3-embedding:0.6b returns 1024, jina-embeddings-v2-base-de 768. On
+  # start the schema's column is altered to this size (db.Migrate), so no migration is needed
+  # to switch models of another dimension. Changing it with memory entries already stored
+  # fails; reset memory first.
+  embeddingDims: 1024
   maxConcurrent: 4
   maxConcurrentNight: 8
   night: "22:00-06:00"

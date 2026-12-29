@@ -65,6 +65,11 @@ type Config struct {
 	// Empty: embeddings use LLM_URL too (and LLM_API_KEY).
 	LLMEmbeddingURL string `env:"LLM_EMBEDDING_URL"`
 	LLMEmbeddingKey string `env:"LLM_EMBEDDING_API_KEY"`
+	// Embedding dimension of Zunft's memory column (vector(N) in the schema). The migration
+	// fixes the column at 1024; on start the database alters it to match this, so a deployment
+	// whose embedding model has another size (e.g. 768 for jina-embeddings-v2-base-de) sets
+	// this once and the column follows (see db.Migrate).
+	LLMEmbeddingDims int `env:"LLM_EMBEDDING_DIMS" envDefault:"1024"`
 	// Scripted replies for the fake model (JSON, see internal/llm/fake.go). Optional.
 	LLMFakeScript string `env:"LLM_FAKE_SCRIPT"`
 
@@ -305,6 +310,9 @@ func Load() (Config, error) {
 		if cfg.LLMEmbeddingModel == "" {
 			return cfg, errors.New("ZUNFT_LLM_EMBEDDING_MODEL is required with ZUNFT_LLM_EMBEDDING_URL")
 		}
+	}
+	if cfg.LLMEmbeddingDims < 1 {
+		return cfg, errors.New("ZUNFT_LLM_EMBEDDING_DIMS must be at least 1")
 	}
 	if cfg.LLMStartConcurrent < 1 || cfg.LLMMaxConcurrent < 1 || cfg.LLMMaxConcurrentNight < 1 {
 		return cfg, errors.New("ZUNFT_LLM_START_CONCURRENT, ZUNFT_LLM_MAX_CONCURRENT and ZUNFT_LLM_MAX_CONCURRENT_NIGHT must be at least 1")

@@ -89,7 +89,7 @@ func run(args []string) error {
 	}
 	defer pool.Close()
 	if cmd == "migrate" || cfg.MigrateOnStart {
-		if err := db.Migrate(ctx, pool); err != nil {
+		if err := db.Migrate(ctx, pool, cfg.LLMEmbeddingDims); err != nil {
 			return fmt.Errorf("migrate: %w", err)
 		}
 		if cmd == "migrate" {

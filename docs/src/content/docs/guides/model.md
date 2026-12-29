@@ -35,7 +35,7 @@ llm:
   embeddingModel: qwen3-embedding
 ```
 
-The embedding model's vectors must have **1024 dimensions** — the size of the memory column (`vector(1024)` in Zunft's migration). Qwen3-Embedding 0.6B returns 1024; an embedding model with another size (e.g. 768 for `jina-embeddings-v2-base-de`) needs a Zunft migration to match. Check the model's dimensions before you rely on it, since a mismatch surfaces as a failed write.
+The embedding model's vectors must match the **dimension of the memory column**, set by `llm.embeddingDims` (`ZUNFT_LLM_EMBEDDING_DIMS`, default 1024). On start Zunft alters the column to the configured size (see `db.Migrate`), so the model and the setting have to agree: Qwen3-Embedding 0.6B returns 1024, `jina-embeddings-v2-base-de` 768 (set `embeddingDims: 768` for it). Changing the dimension on a database that already holds memory entries fails; reset memory first. A mismatch surfaces as a failed write.
 
 Tell runs how large the context window is with `ZUNFT_RUN_CONTEXT_WINDOW` (120000 by default) under `env`. How many model calls Zunft makes at once is capped by `llm.maxConcurrent` (4) by day and `llm.maxConcurrentNight` (8) during `llm.night`, so engineers' own tools keep room; [Model capacity](../concepts/model-proxy.md) explains the adaptive limit below those caps.
 

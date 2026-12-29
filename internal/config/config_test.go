@@ -81,6 +81,28 @@ func TestMemoryMinScore(t *testing.T) {
 	}
 }
 
+// ZUNFT_LLM_EMBEDDING_DIMS is the dimension of the memory column's vectors: its default (1024)
+// and its lower bound are part of the contract, since a mismatch with the embedding model
+// breaks every memory write.
+func TestEmbeddingDims(t *testing.T) {
+	cfg, err := Load()
+	if err != nil || cfg.LLMEmbeddingDims != 1024 {
+		t.Fatalf("unset = %d, %v; want the default 1024", cfg.LLMEmbeddingDims, err)
+	}
+	for _, want := range []int{1, 768, 4096} {
+		t.Setenv("ZUNFT_LLM_EMBEDDING_DIMS", strconv.Itoa(want))
+		if cfg, err := Load(); err != nil || cfg.LLMEmbeddingDims != want {
+			t.Errorf("%v = %d, %v", want, cfg.LLMEmbeddingDims, err)
+		}
+	}
+	for _, bad := range []string{"0", "-1", "not-a-number"} {
+		t.Setenv("ZUNFT_LLM_EMBEDDING_DIMS", bad)
+		if _, err := Load(); err == nil {
+			t.Errorf("%q must be rejected", bad)
+		}
+	}
+}
+
 func TestDependencyCommandList(t *testing.T) {
 	if got := (Config{}).DependencyCommandList(); !slices.Equal(got, DefaultDependencyCommands) {
 		t.Errorf("unset = %q, want the defaults", got)

@@ -64,6 +64,7 @@ All model calls from runs and Zunft's own services go through the model proxy in
 | `ZUNFT_LLM_EMBEDDING_MODEL` | the chat model | The embedding model |
 | `ZUNFT_LLM_EMBEDDING_URL` | `ZUNFT_LLM_URL` | OpenAI-compatible base URL for embeddings when the chat endpoint serves no embedding model; embeddings then use `ZUNFT_LLM_EMBEDDING_API_KEY` |
 | `ZUNFT_LLM_EMBEDDING_API_KEY` | Zunft's LLM key | The second endpoint's key, when its embedding endpoint differs from the chat one |
+| `ZUNFT_LLM_EMBEDDING_DIMS` | `1024` | Dimension of the memory column's vectors; the embedding model's vectors must match it (e.g. `768` for `jina-embeddings-v2-base-de`). On start the column is altered to this size (see `db.Migrate`) |
 | `ZUNFT_LLM_FAKE_SCRIPT` | | JSON file with scripted replies for the fake model, and tool calls to make before a reply (see `internal/llm/fake.go`) |
 | `ZUNFT_LLM_START_CONCURRENT` | `2` | Model calls at once when the gate is first set up; the limit then adapts, and is kept across restarts |
 | `ZUNFT_LLM_MAX_CONCURRENT` | `4` | Hard cap during working hours, so engineers' own tools keep room |
