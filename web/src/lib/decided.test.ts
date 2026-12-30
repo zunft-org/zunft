@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { QueryClient } from '@tanstack/svelte-query';
-import type { Case, MemoryEntry, OutboxItem } from '#lib/api/client.js';
+import type { Case, Finding, MemoryEntry, OutboxItem } from '#lib/api/client.js';
 import {
 	depsDecided,
 	factDecided,
@@ -62,6 +62,24 @@ describe('the list drops', () => {
 		expect(c.getQueryData<MemoryEntry[]>(['memory', 'review', ''])).toEqual([]);
 		expect(c.getQueryData<MemoryEntry[]>(['memory', 'team', ''])).toEqual([make('m2')]);
 		expect(c.getQueryData<OutboxItem[]>(['outbox', 'pending'])).toEqual([make('o2')]);
+	});
+
+	it('leaves a cache that holds one item, not a list, whole', () => {
+		// The prefix keys also match an item's own page and the findings stats, whose data is an
+		// object; the drop may only run on the queues' lists (it called .filter on the object).
+		const c = qc();
+		const item = make<OutboxItem>('o1');
+		const stats = { new: 1, total: 3 };
+		c.setQueryData(['outbox', 'o1'], item);
+		c.setQueryData(['findings', 'stats'], stats);
+		c.setQueryData(['outbox', 'pending'], [make<OutboxItem>('o1'), make('o2')]);
+		c.setQueryData(['findings'], [make<Finding>('f1'), make('f2')]);
+		outboxDecided(c, 'o1');
+		findingDecided(c, 'f1');
+		expect(c.getQueryData(['outbox', 'o1'])).toBe(item);
+		expect(c.getQueryData(['findings', 'stats'])).toBe(stats);
+		expect(c.getQueryData<OutboxItem[]>(['outbox', 'pending'])).toEqual([make('o2')]);
+		expect(c.getQueryData<Finding[]>(['findings'])).toEqual([make<Finding>('f2')]);
 	});
 });
 

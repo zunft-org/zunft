@@ -34,9 +34,13 @@ export function gateDecided(qc: QueryClient, gateId: string) {
 	qc.setQueriesData({ queryKey: ['case'] }, (old?: Case) => (old ? withoutGate(old, gateId) : old));
 }
 
-/** Drops an acked or rejected item from the outbox lists. */
+/** Drops an acked or rejected item from the outbox lists. The key also matches an item's own
+ *  page, whose cache holds the item, not a list; that cache is left for the refetch that follows
+ *  the decision. */
 export function outboxDecided(qc: QueryClient, id: string) {
-	qc.setQueriesData({ queryKey: ['outbox'] }, (old?: OutboxItem[]) => drop(old, id, (o) => o.id));
+	qc.setQueriesData({ queryKey: ['outbox'] }, (old?: OutboxItem[]) =>
+		Array.isArray(old) ? drop(old, id, (o) => o.id) : old
+	);
 }
 
 /** Drops an approved or rejected dependency request from its lists. */
@@ -67,7 +71,10 @@ export function factDecided(qc: QueryClient, id: string) {
 }
 
 /** Drops a finding a change took on from the findings lists: acking its fix turns it from new to
- *  acknowledged, so New findings loses it (D95). */
+ *  acknowledged, so New findings loses it (D95). The stats under the same key are an object, not
+ *  a list, so they are left for the refetch that follows the decision. */
 export function findingDecided(qc: QueryClient, id: string) {
-	qc.setQueriesData({ queryKey: ['findings'] }, (old?: Finding[]) => drop(old, id, (f) => f.id));
+	qc.setQueriesData({ queryKey: ['findings'] }, (old?: Finding[]) =>
+		Array.isArray(old) ? drop(old, id, (f) => f.id) : old
+	);
 }
