@@ -163,56 +163,99 @@ func (s *Service) ReviewPull(ctx context.Context, pullID uuid.UUID, in ReviewReq
 		if err != nil {
 			return core.NotFound(err)
 		}
-		var rr dbq.ReviewRequest
-		action := "review_request.create"
-		if pr.ReviewRequestID == nil {
-			kase, err := q.InsertCase(ctx, dbq.InsertCaseParams{Kind: enum.CaseKindReview, Title: in.Title})
-			if err != nil {
-				return err
-			}
-			if rr, err = q.InsertReviewRequest(ctx, dbq.InsertReviewRequestParams{
-				RepoID: pr.RepoID, Title: in.Title, Description: in.Description, Base: in.Base, Head: in.Head, CaseID: kase.ID,
-			}); err != nil {
-				return err
-			}
-			if err := q.SetPullRequestReviewRequest(ctx, dbq.SetPullRequestReviewRequestParams{ID: pr.ID, ReviewRequestID: &rr.ID}); err != nil {
-				return err
-			}
-		} else {
-			action = "review_request.review_again"
-			if c, err := q.LatestSplitForRequest(ctx, pr.ReviewRequestID); err == nil && c.Status == enum.SplitRunning {
-				return ErrReviewRunning
-			}
-			if running, err := q.ReviewRunning(ctx, pr.ReviewRequestID); err != nil {
-				return err
-			} else if running {
-				return ErrReviewRunning
-			}
-			if rr, err = q.UpdateReviewRequestHead(ctx, dbq.UpdateReviewRequestHeadParams{
-				ID: *pr.ReviewRequestID, Title: in.Title, Description: in.Description, Base: in.Base, Head: in.Head,
-			}); err != nil {
-				return err
-			}
-			if _, err := q.ReopenCase(ctx, rr.CaseID); err != nil {
-				return err
-			}
-			// A new review of the pull request starts here: an older review's post, still waiting
-			// for an ack, is obsolete at once, not when the new review is done (D152).
-			if err := s.supersedeWaitingPosts(ctx, q, rr.ID); err != nil {
-				return err
-			}
-		}
-		out = rr.ID
-		if err := core.WriteAudit(ctx, q, core.GitHubActor(), action, rr.ID.String(), map[string]any{"pullRequest": pr.Number, "head": in.Head}); err != nil {
-			return err
-		}
-		now, err := q.DBNow(ctx)
-		if err != nil {
-			return err
-		}
-		return s.queue.EnqueueReviewStart(ctx, tx, rr.ID, uuid.Nil, now)
+		out, err = s.startForPull(ctx, tx, q, pr, in, core.GitHubActor(), nil)
+		return err
 	})
 	return out, err
+}
+
+// startForPull makes or re-makes the review request for a pull request at its head, links the
+// pull request to it, and starts a QA run: the one transaction behind ReviewPull and the manual
+// start of a bot's pull request. createdBy is the person who started it, nil for a GitHub event
+// (the audit then says Zunft, and the request has no creator).
+func (s *Service) startForPull(ctx context.Context, tx pgx.Tx, q *dbq.Queries, pr dbq.PullRequest, in ReviewRequestInput, actor core.Actor, createdBy *uuid.UUID) (uuid.UUID, error) {
+	var (
+		rr  dbq.ReviewRequest
+		err error
+	)
+	action := "review_request.create"
+	if pr.ReviewRequestID == nil {
+		kase, err := q.InsertCase(ctx, dbq.InsertCaseParams{Kind: enum.CaseKindReview, Title: in.Title})
+		if err != nil {
+			return uuid.Nil, err
+		}
+		if rr, err = q.InsertReviewRequest(ctx, dbq.InsertReviewRequestParams{
+			RepoID: pr.RepoID, Title: in.Title, Description: in.Description, Base: in.Base, Head: in.Head, CreatedBy: createdBy, CaseID: kase.ID,
+		}); err != nil {
+			return uuid.Nil, err
+		}
+		if err := q.SetPullRequestReviewRequest(ctx, dbq.SetPullRequestReviewRequestParams{ID: pr.ID, ReviewRequestID: &rr.ID}); err != nil {
+			return uuid.Nil, err
+		}
+	} else {
+		action = "review_request.review_again"
+		if c, err := q.LatestSplitForRequest(ctx, pr.ReviewRequestID); err == nil && c.Status == enum.SplitRunning {
+			return uuid.Nil, ErrReviewRunning
+		}
+		if running, err := q.ReviewRunning(ctx, pr.ReviewRequestID); err != nil {
+			return uuid.Nil, err
+		} else if running {
+			return uuid.Nil, ErrReviewRunning
+		}
+		if rr, err = q.UpdateReviewRequestHead(ctx, dbq.UpdateReviewRequestHeadParams{
+			ID: *pr.ReviewRequestID, Title: in.Title, Description: in.Description, Base: in.Base, Head: in.Head,
+		}); err != nil {
+			return uuid.Nil, err
+		}
+		if _, err := q.ReopenCase(ctx, rr.CaseID); err != nil {
+			return uuid.Nil, err
+		}
+		// A new review of the pull request starts here: an older review's post, still waiting
+		// for an ack, is obsolete at once, not when the new review is done (D152).
+		if err := s.supersedeWaitingPosts(ctx, q, rr.ID); err != nil {
+			return uuid.Nil, err
+		}
+	}
+	if err := core.WriteAudit(ctx, q, actor, action, rr.ID.String(), map[string]any{"pullRequest": pr.Number, "head": in.Head}); err != nil {
+		return uuid.Nil, err
+	}
+	by := uuid.Nil
+	if createdBy != nil {
+		by = *createdBy
+	}
+	now, err := q.DBNow(ctx)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return rr.ID, s.queue.EnqueueReviewStart(ctx, tx, rr.ID, by, now)
+}
+
+// StartPullReview reviews a pull request a bot opened, as a person asks for it in Zunft: a bot's
+// pull request is noticed but not reviewed on its own (D155), and its review starts here, at the
+// pull request's current head. The first time makes the review request and links it to the pull
+// request; starting again brings the head to the pull request's and the review runs once more,
+// like ReviewAgain (D146).
+func (s *Service) StartPullReview(ctx context.Context, by core.User, pullID uuid.UUID) (ReviewRequest, error) {
+	if !s.runs.RoleOn(runs.RoleQA) {
+		return ReviewRequest{}, s.runs.OffErr(runs.RoleQA)
+	}
+	var id uuid.UUID
+	err := dbq.InTx(ctx, s.pool, func(tx pgx.Tx, q *dbq.Queries) error {
+		pr, err := q.LockPullRequest(ctx, pullID)
+		if err != nil {
+			return core.NotFound(err)
+		}
+		in := ReviewRequestInput{Title: xtext.ClipBytes(strings.TrimSpace(pr.Title), 200), Base: pr.BaseBranch, Head: pr.HeadSha}
+		if in.Title == "" || !runs.ValidRef(in.Base) || !runs.ValidRef(in.Head) {
+			return core.Invalid("The pull request needs a title, a base branch and a head commit.")
+		}
+		id, err = s.startForPull(ctx, tx, q, pr, in, core.UserActor(by), &by.ID)
+		return err
+	})
+	if err != nil {
+		return ReviewRequest{}, err
+	}
+	return s.ReviewRequest(ctx, id)
 }
 
 // newHeadActor is Zunft as the one who stops a review whose pull request got new commits (D151).
@@ -402,6 +445,39 @@ func (s *Service) ListReviewRequests(ctx context.Context, limit int) ([]ReviewRe
 			return nil, err
 		}
 		out = append(out, r)
+	}
+	return out, nil
+}
+
+// AwaitingPull is a pull request a bot opened that waits for an engineer to start its review in
+// Zunft: QA doesn't review a bot's change on its own (D155).
+type AwaitingPull struct {
+	ID        uuid.UUID `json:"id"`
+	Repo      string    `json:"repo"`
+	Number    int       `json:"number"`
+	URL       string    `json:"url"`
+	Title     string    `json:"title"`
+	Author    string    `json:"author"`
+	UpdatedAt time.Time `json:"updatedAt"`
+	// Reviewed: a review Zunft posted is of an older commit, so starting the review again
+	// reviews the new commits (D146).
+	Reviewed bool `json:"reviewed"`
+}
+
+// ListAwaitingPulls is the pull requests a bot opened that wait for an engineer to start their
+// review: never reviewed, or with new commits since the review Zunft posted. Starting one is
+// StartPullReview.
+func (s *Service) ListAwaitingPulls(ctx context.Context, limit int) ([]AwaitingPull, error) {
+	rows, err := s.q.AwaitingBotPulls(ctx, int32(min(max(limit, 1), 200)))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]AwaitingPull, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, AwaitingPull{
+			ID: r.ID, Repo: r.RepoName, Number: int(r.Number), URL: r.Url, Title: r.Title,
+			Author: r.Author, UpdatedAt: r.UpdatedAt, Reviewed: r.ReviewID != 0,
+		})
 	}
 	return out, nil
 }

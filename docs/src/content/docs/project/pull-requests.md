@@ -5,7 +5,7 @@ description: When Zunft starts a fix, pushes without an ack, and posts, edits or
 
 Everything Zunft does on a pull request, in one place: which run starts, which push goes without an ack and under which live conditions, and which comment is posted, edited or deleted — or nothing at all. [Architecture](architecture.md) is how it is built.
 
-This applies only to **Zunft's own pull requests**: a pull request of a branch Zunft pushed for a task (`zunft/…`), carrying that task's change. A person's pull request answers its author here; Zunft only reviews it.
+This applies only to **Zunft's own pull requests**: a pull request of a branch Zunft pushed for a task (`zunft/…`), carrying that task's change. A person's pull request answers its author here; Zunft only reviews it. A pull request a bot opened (D155) is noticed but not reviewed on its own: it waits in Work's *Needs you* queue until an engineer starts its review in Zunft.
 
 ## The three fix loops
 

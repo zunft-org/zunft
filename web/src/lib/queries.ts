@@ -1,6 +1,7 @@
 import {
 	api,
 	unwrap,
+	type AwaitingPull,
 	type ChangeSet,
 	type ChatThread,
 	type OutboxItem,
@@ -218,6 +219,17 @@ export const internalNamesQuery = () => ({
 export const reposQuery = () => ({
 	queryKey: ['repos'],
 	queryFn: () => unwrap(api.GET('/api/repos'))
+});
+
+/** The open pull requests a bot opened, waiting for an engineer to start their review in Zunft
+ *  (D155): never reviewed, or with new commits since the review Zunft posted. */
+export const awaitingBotPullsQuery = () => ({
+	queryKey: ['awaiting-bot-reviews'],
+	queryFn: async () =>
+		(await unwrap(
+			api.GET('/api/pulls/awaiting-review', { params: { query: { limit: 200 } } })
+		)) as AwaitingPull[],
+	refetchInterval: 30_000
 });
 
 export const reviewRequestsQuery = () => ({

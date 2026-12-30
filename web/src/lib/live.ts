@@ -13,6 +13,7 @@ export const keysByTable: Record<string, string[][]> = {
 		['run'],
 		['review-request'],
 		['review-requests'],
+		['awaiting-bot-reviews'],
 		['work-items'],
 		['work-item'],
 		['repo-summary'],
@@ -22,7 +23,13 @@ export const keysByTable: Record<string, string[][]> = {
 		['case'],
 		['design']
 	],
-	review_requests: [['review-request'], ['review-requests'], ['cases'], ['case']],
+	review_requests: [
+		['review-request'],
+		['review-requests'],
+		['awaiting-bot-reviews'],
+		['cases'],
+		['case']
+	],
 	reviews: [
 		['review-request'],
 		['review-requests'],
@@ -53,7 +60,14 @@ export const keysByTable: Record<string, string[][]> = {
 		['cases'],
 		['case']
 	],
-	pull_requests: [['work-items'], ['work-item'], ['review-request'], ['cases'], ['case']],
+	pull_requests: [
+		['awaiting-bot-reviews'],
+		['work-items'],
+		['work-item'],
+		['review-request'],
+		['cases'],
+		['case']
+	],
 	pull_request_checks: [['work-items'], ['work-item'], ['outbox'], ['cases'], ['case']],
 	pull_request_change_requests: [['work-items'], ['work-item'], ['outbox'], ['cases'], ['case']],
 	pull_request_conflicts: [['work-items'], ['work-item'], ['cases'], ['case']],

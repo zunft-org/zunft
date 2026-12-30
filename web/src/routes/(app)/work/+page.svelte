@@ -17,6 +17,7 @@
 	import StageStrip from '#lib/components/cases/StageStrip.svelte';
 	import GateDetail from '#lib/components/cases/GateDetail.svelte';
 	import StuckDetail from '#lib/components/cases/StuckDetail.svelte';
+	import BotReviewDetail from '#lib/components/BotReviewDetail.svelte';
 	import StageMark from '#lib/components/cases/StageMark.svelte';
 	import LooseDependency from '#lib/components/LooseDependency.svelte';
 	import FindingDetail from '#lib/components/FindingDetail.svelte';
@@ -27,8 +28,15 @@
 	import RepoPicker from '#lib/components/relations/RepoPicker.svelte';
 	import { buttonVariants } from '#lib/components/ui/button/index.js';
 	import SearchX from '@lucide/svelte/icons/search-x';
-	import type { Case, CaseGate, DependencyRequest, Finding } from '#lib/api/client.js';
+	import type {
+		AwaitingPull,
+		Case,
+		CaseGate,
+		DependencyRequest,
+		Finding
+	} from '#lib/api/client.js';
 	import {
+		awaitingBotPullsQuery,
 		casesQuery,
 		dependencyRequestsQuery,
 		engineerQuestionsQuery,
@@ -92,6 +100,7 @@
 	const findings = createQuery(() => newFindingsQuery());
 	const judgements = createQuery(() => pendingJudgementsQuery());
 	const dependencies = createQuery(() => dependencyRequestsQuery());
+	const awaitingPulls = createQuery(() => awaitingBotPullsQuery());
 
 	const all = $derived(cases.data ?? []);
 	const open = $derived(all.filter((c) => c.status === 'open'));
@@ -125,15 +134,18 @@
 		void to({ repo: null });
 	}
 
-	// What waits for a person: a case, one row no matter how many of its gates wait, or a
-	// dependency request no open case lists. First what an agent can't go on without, longest
-	// wait first; then finished work that waits to leave, the gravest finding first; then what
-	// belongs to no case. The columns of a case's row speak of the gate it leads with; its other
-	// gates are named in the sub-line and decided one by one in the detail.
+	// What waits for a person: a case, one row no matter how many of its gates wait, a dependency
+	// request no open case lists, or a pull request a bot opened, whose review an engineer starts
+	// here. First what an agent can't go on without, longest wait first; then finished work that
+	// waits to leave, the gravest finding first; then what belongs to no case. The columns of a
+	// case's row speak of the gate it leads with; its other gates are named in the sub-line and
+	// decided one by one in the detail.
 	type CasePick = { kind: 'case'; c: Case; gates: CaseGate[]; facts: GateFacts };
 	type DependencyPick = { kind: 'dependencies'; request: DependencyRequest };
-	type Pick = CasePick | DependencyPick;
-	const pickId = (p: Pick) => (p.kind === 'case' ? p.c.id : p.request.id);
+	type BotReviewPick = { kind: 'bots'; pull: AwaitingPull };
+	type Pick = CasePick | DependencyPick | BotReviewPick;
+	const pickId = (p: Pick) =>
+		p.kind === 'case' ? p.c.id : p.kind === 'dependencies' ? p.request.id : p.pull.id;
 
 	// A case's gates oldest first, so the row's lead gate and the detail's order are the same.
 	// The lead is the oldest gate an agent can't go on without; finished work leads only where
@@ -189,10 +201,20 @@
 			(d) => inRepos([d.repo]) && kindOn('dependencies') && qAll(d.command, d.repo)
 		)
 	);
+	// Pull requests a bot opened, waiting for an engineer to start their review in Zunft (D155):
+	// QA doesn't review a bot's change on its own. The server keeps the queue; they fold into the
+	// same list, under the workers' group, with their own kind to filter by.
+	const botPullsAll = $derived(awaitingPulls.data ?? []);
+	const botPulls = $derived(
+		botPullsAll.filter(
+			(p) => inRepos([p.repo]) && kindOn('bots') && qAll(p.title, p.repo, p.author)
+		)
+	);
 	const flat = $derived<Pick[]>([
 		...blocking,
 		...ready,
-		...looseDependencies.map((request) => ({ kind: 'dependencies' as const, request }))
+		...looseDependencies.map((request) => ({ kind: 'dependencies' as const, request })),
+		...botPulls.map((pull) => ({ kind: 'bots' as const, pull }))
 	]);
 
 	// Open cases nothing moves in any more: a run failed and nobody decided what next.
@@ -241,7 +263,7 @@
 		{
 			id: 'needs',
 			label: 'Needs you',
-			count: allCases.length + looseDependenciesAll.length,
+			count: allCases.length + looseDependenciesAll.length + botPullsAll.length,
 			tone: 'attention'
 		},
 		{ id: 'stuck', label: 'Stuck', count: allStuck.length, tone: 'bad' },
@@ -297,15 +319,16 @@
 	const currentId = $derived(current ? pickId(current) : null);
 	// Of a case's gates, the one the detail shows and the keys act on. The pills above the gate
 	// switch it; a new or smaller case starts at its first gate. The decisions whose detail binds
-	// A and R (OutboxDetail's ack and fix, a review to post, a dependency request): the hints say
-	// only what the keys do.
+	// A and R (OutboxDetail's ack and fix, a review to post, a dependency request, a bot's pull
+	// request): the hints say only what the keys do.
 	let gateAt = $state(0);
 	const shownAt = $derived(
 		current?.kind === 'case' ? Math.min(gateAt, current.gates.length - 1) : 0
 	);
 	const shownGate = $derived(current?.kind === 'case' ? current.gates[shownAt] : null);
 	const keysHelp = $derived(
-		current?.kind === 'dependencies' ||
+		current?.kind === 'bots' ||
+			current?.kind === 'dependencies' ||
 			(!!shownGate && ['ack', 'fix', 'post', 'dependencies'].includes(shownGate.kind))
 	);
 	let gateCase: string | null = null;
@@ -350,7 +373,9 @@
 		// or the page of what belongs to no case.
 		if (isWide()) select(pickId(p));
 		else if (p.kind === 'case') void goto(caseHref(p.c));
-		else void goto(resolve('/(app)/work/dependencies/[id]', { id: p.request.id }));
+		else if (p.kind === 'dependencies')
+			void goto(resolve('/(app)/work/dependencies/[id]', { id: p.request.id }));
+		else window.open(p.pull.url, '_blank', 'noopener');
 	}
 	function chooseFinding(f: Finding) {
 		if (isWide()) selectFinding(f.id);
@@ -457,7 +482,8 @@
 		ack: 'Ack',
 		fix: 'Fix',
 		pull: 'Pull',
-		post: 'Post'
+		post: 'Post',
+		bots: 'Bot PRs'
 	};
 	const needsChipCounts = $derived.by(() => {
 		const out: Record<string, number> = {};
@@ -465,9 +491,10 @@
 			for (const k of new Set(p.gates.map((g) => g.kind))) out[k] = (out[k] ?? 0) + 1;
 		if (looseDependenciesAll.length)
 			out.dependencies = (out.dependencies ?? 0) + looseDependenciesAll.length;
+		if (botPullsAll.length) out.bots = botPullsAll.length;
 		return out;
 	});
-	const needsChips = $derived([...gateOrder.filter((k) => needsChipCounts[k])]);
+	const needsChips = $derived(([...gateOrder, 'bots'] as const).filter((k) => needsChipCounts[k]));
 	const sevChipCounts = $derived.by(() => {
 		const out: Record<string, number> = {};
 		for (const f of allTriage) out[f.severity] = (out[f.severity] ?? 0) + 1;
@@ -494,7 +521,7 @@
 	);
 	const totalCount = $derived(
 		tab === 'needs'
-			? allCases.length + looseDependenciesAll.length
+			? allCases.length + looseDependenciesAll.length + botPullsAll.length
 			: tab === 'stuck'
 				? allStuck.length
 				: tab === 'findings'
@@ -692,7 +719,9 @@
 					<kbd class="kbd">J</kbd><kbd class="kbd">K</kbd>move
 				</span>
 				{#if tab === 'needs'}
-					{#if keysHelp}
+					{#if current?.kind === 'bots'}
+						<span class="flex items-center gap-1.5"><kbd class="kbd">A</kbd>start the review</span>
+					{:else if keysHelp}
 						<span class="flex items-center gap-1.5"><kbd class="kbd">A</kbd>ack</span>
 						<span class="flex items-center gap-1.5"><kbd class="kbd">R</kbd>reject</span>
 					{/if}
@@ -728,8 +757,8 @@
 							<Empty.Media variant="icon"><Inbox /></Empty.Media>
 							<Empty.Title>Nothing waits for you</Empty.Title>
 							<Empty.Description>
-								Designs, pushes, reviews to post, the Engineer's questions and dependencies wait
-								here until someone decides.
+								Designs, pushes, reviews to post, the Engineer's questions, dependencies and a bot's
+								pull requests wait here until someone decides.
 							</Empty.Description>
 						</Empty.Header>
 					</Empty.Root>
@@ -926,6 +955,47 @@
 							{/snippet}
 						</CappedList>
 					{/if}
+
+					{#if botPulls.length}
+						<h2 class={groupTitle}>
+							Reviews a bot waits for
+							<span class={groupCount}>{botPulls.length}</span>
+							<span class={groupNote}>A bot opened these; a person starts their review here</span>
+						</h2>
+						<CappedList
+							items={botPulls}
+							selectedIndex={current?.kind === 'bots' ? botPulls.indexOf(current.pull) : -1}
+							buttonClass="py-2 pr-5 pl-(--gx)"
+						>
+							{#snippet rows(visible)}
+								<ul class="text-[13px] leading-[18px]">
+									{#each visible as p (p.id)}
+										<li>
+											<button
+												type="button"
+												data-item={p.id}
+												data-sel={currentId === p.id}
+												aria-current={currentId === p.id}
+												onclick={() => choose({ kind: 'bots', pull: p })}
+												class="flex w-full items-center gap-3 border-b border-border/60 py-2 pr-5 pl-(--gx) text-left transition-colors hover:bg-muted data-[sel=true]:bg-secondary"
+												transition:fly={{ duration: calm ? 0 : 140, y: 5 }}
+											>
+												<span class="flex min-w-0 flex-1 flex-col">
+													<span class="truncate text-sm leading-5 font-medium">{p.title}</span>
+													<span class="truncate text-xs leading-4 text-muted-foreground">
+														<span class="font-semibold text-warning">{p.repo}</span>#{p.number},
+														opened by {p.author}
+														{p.reviewed ? ', new commits since the review' : ''}
+													</span>
+												</span>
+												{@render age(p.updatedAt)}
+											</button>
+										</li>
+									{/each}
+								</ul>
+							{/snippet}
+						</CappedList>
+					{/if}
 				</nav>
 
 				<section
@@ -1010,6 +1080,22 @@
 										</span>
 									{/snippet}
 								</LooseDependency>
+							</div>
+						{/key}
+					{:else if current?.kind === 'bots'}
+						{#key current.pull.id}
+							<div class="flex flex-1 animate-in flex-col pt-6 duration-200 fade-in">
+								<BotReviewDetail pull={current.pull} keys>
+									{#snippet kicker()}
+										<span class="text-xs font-semibold tracking-[0.06em] text-warning uppercase">
+											{current.pull.repo}#{current.pull.number} waits for its review
+										</span>
+										<span class="flex-1"></span>
+										<span class="text-xs tabular-nums">
+											{flat.indexOf(current) + 1} of {flat.length}
+										</span>
+									{/snippet}
+								</BotReviewDetail>
 							</div>
 						{/key}
 					{/if}

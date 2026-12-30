@@ -187,6 +187,7 @@ func Register(a huma.API, svc Services) {
 	registerTokens(a, s)
 	registerCapacity(a, s)
 	registerRuns(a, s)
+	registerPulls(a, s)
 	registerNames(a, s)
 	registerOutbox(a, s)
 	registerCatalog(a, s)

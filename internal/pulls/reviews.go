@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -29,10 +30,18 @@ import (
 // ownChange is why a pull request isn't reviewed on GitHub: QA saw its head before the ack.
 const ownChange = "it carries a task's change, which QA reviewed before the ack"
 
+// botChange is why a pull request a bot opened isn't reviewed on GitHub: its review waits for an
+// engineer to start it in Zunft (D155).
+const botChange = "its author is a bot: its review is started in Zunft"
+
+// botAuthor is whether a pull request was opened by a bot GitHub knows: an account whose login
+// ends in [bot], the same convention engineer.IsOwnCommit goes by.
+func botAuthor(login string) bool { return strings.HasSuffix(login, "[bot]") }
+
 // reviewable says whether QA reviews an open pull request at its head, and why not: a draft
-// waits until it's ready, QA may be switched off, and a head that is a task's change as QA
-// reviewed it before the ack isn't reviewed a second time, whoever opened the pull request
-// (D124).
+// waits until it's ready, a bot's pull request waits for an engineer to start its review in
+// Zunft (D155), QA may be switched off, and a head that is a task's change as QA reviewed it
+// before the ack isn't reviewed a second time, whoever opened the pull request (D124).
 func (s *Service) reviewable(ctx context.Context, row dbq.PullRequest) (bool, string, error) {
 	if row.WorkItemID != nil {
 		own, err := s.q.OwnPushedBranch(ctx, dbq.OwnPushedBranchParams{RepoID: row.RepoID, Branch: row.HeadBranch})
@@ -54,6 +63,8 @@ func (s *Service) reviewable(ctx context.Context, row dbq.PullRequest) (bool, st
 	switch {
 	case row.Draft:
 		return false, "is a draft: QA reviews it once it's ready", nil
+	case botAuthor(row.Author):
+		return false, botChange, nil
 	case !s.runs.RoleOn(runs.RoleQA):
 		return false, "QA is switched off", nil
 	}
@@ -169,6 +180,9 @@ func (s *Service) reviewStanding(ctx context.Context, pr dbq.PullRequest) (strin
 		case !ok && why == ownChange:
 			return "own:" + pr.HeadSha, gfm.Title("⏸️", "New commits, reviewed in Zunft") +
 				fmt.Sprintf("Now at `%s`: a change by Zunft's Engineer, which QA reviewed before it was pushed.", head)
+		case !ok && why == botChange:
+			return "bot:" + pr.HeadSha, gfm.Title("⏸️", "New commits wait for Zunft's QA") +
+				fmt.Sprintf("Now at `%s`. Zunft's QA reviews a bot's change only after its review is started in Zunft.", head)
 		case !ok:
 			return "waits:" + pr.HeadSha + ":" + why, gfm.Title("⏸️", "New commits wait for Zunft's QA") +
 				fmt.Sprintf("Now at `%s`. Zunft's QA doesn't review them yet: %s.", head, map[bool]string{true: "the pull request is a draft", false: "QA is switched off"}[pr.Draft])

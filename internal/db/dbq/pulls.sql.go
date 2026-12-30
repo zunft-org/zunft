@@ -13,6 +13,62 @@ import (
 	"zunft/internal/enum"
 )
 
+const awaitingBotPulls = `-- name: AwaitingBotPulls :many
+SELECT p.id, p.number, p.url, p.title, p.author, p.head_sha, p.updated_at, p.review_id,
+	r.name AS repo_name
+FROM pull_requests p JOIN repos r ON r.id = p.repo_id
+WHERE p.state = 'open' AND p.draft = false AND p.work_item_id IS NULL
+	AND p.author LIKE '%[bot]' AND p.head_sha <> ''
+	AND (p.review_request_id IS NULL OR (p.review_id <> 0 AND p.head_sha <> p.review_head))
+ORDER BY p.updated_at DESC
+LIMIT $1
+`
+
+type AwaitingBotPullsRow struct {
+	ID        uuid.UUID
+	Number    int32
+	Url       string
+	Title     string
+	Author    string
+	HeadSha   string
+	UpdatedAt time.Time
+	ReviewID  int64
+	RepoName  string
+}
+
+// The open pull requests a bot opened that wait for an engineer to start their review in Zunft:
+// never reviewed, or a review Zunft posted is of an older commit. A draft, a change of a task
+// (QA saw it before the ack), and a review that runs or is being planned are none of that.
+func (q *Queries) AwaitingBotPulls(ctx context.Context, maxRows int32) ([]AwaitingBotPullsRow, error) {
+	rows, err := q.db.Query(ctx, awaitingBotPulls, maxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AwaitingBotPullsRow{}
+	for rows.Next() {
+		var i AwaitingBotPullsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Number,
+			&i.Url,
+			&i.Title,
+			&i.Author,
+			&i.HeadSha,
+			&i.UpdatedAt,
+			&i.ReviewID,
+			&i.RepoName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const changeRequestForRun = `-- name: ChangeRequestForRun :one
 SELECT id, pull_request_id, head_sha, review_id, reviewer, body, comments, run_id, note, created_at, updated_at FROM pull_request_change_requests WHERE run_id = $1
 `

@@ -54,6 +54,19 @@ WHERE p.state = 'open' AND p.head_sha <> ''
 	AND (p.head_sha <> rr.head OR (p.review_id <> 0 AND (p.head_sha <> p.review_head OR p.review_shown <> 'done')))
 ORDER BY p.updated_at;
 
+-- name: AwaitingBotPulls :many
+-- The open pull requests a bot opened that wait for an engineer to start their review in Zunft:
+-- never reviewed, or a review Zunft posted is of an older commit. A draft, a change of a task
+-- (QA saw it before the ack), and a review that runs or is being planned are none of that.
+SELECT p.id, p.number, p.url, p.title, p.author, p.head_sha, p.updated_at, p.review_id,
+	r.name AS repo_name
+FROM pull_requests p JOIN repos r ON r.id = p.repo_id
+WHERE p.state = 'open' AND p.draft = false AND p.work_item_id IS NULL
+	AND p.author LIKE '%[bot]' AND p.head_sha <> ''
+	AND (p.review_request_id IS NULL OR (p.review_id <> 0 AND p.head_sha <> p.review_head))
+ORDER BY p.updated_at DESC
+LIMIT @max_rows;
+
 -- name: InsertGitHubEvent :one
 INSERT INTO github_events (delivery, event, action, payload) VALUES (@delivery, @event, @action, @payload)
 ON CONFLICT (delivery) DO NOTHING

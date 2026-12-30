@@ -291,6 +291,48 @@
         ],
         "type": "object"
       },
+      "AwaitingPull": {
+        "additionalProperties": false,
+        "properties": {
+          "author": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "number": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "reviewed": {
+            "type": "boolean"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "repo",
+          "number",
+          "url",
+          "title",
+          "author",
+          "updatedAt",
+          "reviewed"
+        ],
+        "type": "object"
+      },
       "CallerUsage": {
         "additionalProperties": false,
         "properties": {
@@ -9923,6 +9965,108 @@
         "summary": "Change QA's review before it's posted",
         "tags": [
           "Outbox"
+        ]
+      }
+    },
+    "/api/pulls/awaiting-review": {
+      "get": {
+        "description": "A bot's pull request is noticed but not reviewed on its own: QA reviews it once a person starts it here (D124). Each has no review Zunft posted yet, or one of an older commit.",
+        "operationId": "list-awaiting-bot-reviews",
+        "parameters": [
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "format": "int64",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AwaitingPull"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Pull requests a bot opened that wait for a review",
+        "tags": [
+          "Pull requests"
+        ]
+      }
+    },
+    "/api/pulls/{id}/review": {
+      "post": {
+        "description": "The review is planned like any review, at the pull request's current head; starting it again reviews the commits that came since (D146).",
+        "operationId": "start-pull-review",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewRequest"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Start the review of a pull request a bot opened",
+        "tags": [
+          "Pull requests"
         ]
       }
     },

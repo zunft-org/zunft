@@ -980,6 +980,46 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/pulls/awaiting-review': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Pull requests a bot opened that wait for a review
+		 * @description A bot's pull request is noticed but not reviewed on its own: QA reviews it once a person starts it here (D124). Each has no review Zunft posted yet, or one of an older commit.
+		 */
+		get: operations['list-awaiting-bot-reviews'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/pulls/{id}/review': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Start the review of a pull request a bot opened
+		 * @description The review is planned like any review, at the pull request's current head; starting it again reviews the commits that came since (D146).
+		 */
+		post: operations['start-pull-review'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/relations': {
 		parameters: {
 			query?: never;
@@ -1907,6 +1947,18 @@ export interface components {
 			ahead: number;
 			latest: components['schemas']['RepoAudit'];
 			pending: components['schemas']['RepoAudit'];
+		};
+		AwaitingPull: {
+			author: string;
+			id: string;
+			/** Format: int64 */
+			number: number;
+			repo: string;
+			reviewed: boolean;
+			title: string;
+			/** Format: date-time */
+			updatedAt: string;
+			url: string;
 		};
 		CallerUsage: {
 			/** Format: int64 */
@@ -5854,6 +5906,68 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['Review'];
+				};
+			};
+			/** @description Error */
+			default: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ErrorModel'];
+				};
+			};
+		};
+	};
+	'list-awaiting-bot-reviews': {
+		parameters: {
+			query?: {
+				limit?: number;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description OK */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AwaitingPull'][];
+				};
+			};
+			/** @description Error */
+			default: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ErrorModel'];
+				};
+			};
+		};
+	};
+	'start-pull-review': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description OK */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ReviewRequest'];
 				};
 			};
 			/** @description Error */

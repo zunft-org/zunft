@@ -47,6 +47,7 @@ export type ReviewRequest = Omit<Schemas['ReviewRequest'], 'latestRun' | 'review
 export type ChangeSet = Schemas['ChangeSet'];
 export type DependencyRequest = Schemas['DependencyRequest'];
 export type EngineerQuestion = Schemas['EngineerQuestion'];
+export type AwaitingPull = Schemas['AwaitingPull'];
 export type Case = Schemas['Case'];
 export type CaseDetail = Schemas['CaseDetail'];
 export type CaseGate = Schemas['CaseGate'];
