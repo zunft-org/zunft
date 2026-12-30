@@ -486,6 +486,12 @@
             ],
             "type": "string"
           },
+          "proposals": {
+            "items": {
+              "$ref": "#/components/schemas/Proposal"
+            },
+            "type": "array"
+          },
           "repos": {
             "items": {
               "type": "string"
@@ -560,6 +566,7 @@
           "tickets",
           "reviews",
           "gates",
+          "proposals",
           "createdBy",
           "createdAt",
           "updatedAt",
@@ -617,8 +624,16 @@
           "note": {
             "type": "string"
           },
+          "reconcile": {
+            "$ref": "#/components/schemas/Reconcile",
+            "description": "What approving a revised plan did to the old plan's tickets"
+          },
           "repo": {
             "$ref": "#/components/schemas/Repo"
+          },
+          "revises": {
+            "description": "The design this one revises: the case's plan was revised (D148)",
+            "type": "string"
           },
           "stage": {
             "enum": [
@@ -742,6 +757,12 @@
             ],
             "type": "string"
           },
+          "proposals": {
+            "items": {
+              "$ref": "#/components/schemas/Proposal"
+            },
+            "type": "array"
+          },
           "repos": {
             "items": {
               "type": "string"
@@ -823,6 +844,7 @@
           "tickets",
           "reviews",
           "gates",
+          "proposals",
           "createdBy",
           "createdAt",
           "updatedAt",
@@ -876,7 +898,7 @@
             "type": "string"
           },
           "kind": {
-            "description": "pull: the change is pushed and a person opens its pull request",
+            "description": "pull: the change is pushed and a person opens its pull request; proposal: a run asks to stop the case",
             "enum": [
               "design",
               "ack",
@@ -885,7 +907,8 @@
               "post",
               "question",
               "dependencies",
-              "holds"
+              "holds",
+              "proposal"
             ],
             "type": "string"
           },
@@ -1087,6 +1110,14 @@
           },
           "base": {
             "description": "Branch the change starts from",
+            "type": "string"
+          },
+          "cancelledAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "cancelledReason": {
+            "description": "Why a revised plan cancelled it",
             "type": "string"
           },
           "caseId": {
@@ -2188,8 +2219,16 @@
           "latestRun": {
             "$ref": "#/components/schemas/Run"
           },
+          "reconcile": {
+            "$ref": "#/components/schemas/Reconcile",
+            "description": "What approving a revised plan did to the old plan's tickets"
+          },
           "repo": {
             "$ref": "#/components/schemas/Repo"
+          },
+          "revises": {
+            "description": "The design this one revises: the case's plan was revised (D148)",
+            "type": "string"
           },
           "status": {
             "description": "drafting: the Architect works on it; proposed: it waits for an engineer; skipped: the Architect produced none, and the Engineer works from the task as written",
@@ -3913,6 +3952,70 @@
         ],
         "type": "object"
       },
+      "Proposal": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "description": "What the proposal asks",
+            "enum": [
+              "stop",
+              "rescope"
+            ],
+            "type": "string"
+          },
+          "caseId": {
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "decidedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "decidedBy": {
+            "description": "Who decided it, when it did",
+            "type": "string"
+          },
+          "decision": {
+            "description": "A person's note on keeping the case going",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why, for the engineer who decides",
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "runId": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "proposed",
+              "accepted",
+              "rejected"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "caseId",
+          "runId",
+          "role",
+          "action",
+          "reason",
+          "status",
+          "createdAt"
+        ],
+        "type": "object"
+      },
       "ProposeBody": {
         "additionalProperties": false,
         "properties": {
@@ -4169,6 +4272,26 @@
         ],
         "type": "object"
       },
+      "Reconcile": {
+        "additionalProperties": false,
+        "properties": {
+          "cancelled": {
+            "description": "How many of the old plan's tickets were cancelled",
+            "format": "int64",
+            "type": "integer"
+          },
+          "started": {
+            "description": "How many of the new plan's tickets started",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cancelled",
+          "started"
+        ],
+        "type": "object"
+      },
       "Reference": {
         "additionalProperties": false,
         "properties": {
@@ -4329,6 +4452,17 @@
           "note": {
             "description": "Why, for whoever proposed it",
             "maxLength": 500,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "RejectProposalBodyBody": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "description": "Why the case goes on, told to its runs so nobody proposes the same again",
+            "maxLength": 1000,
             "type": "string"
           }
         },
@@ -6748,6 +6882,14 @@
             "description": "Branch the change starts from",
             "type": "string"
           },
+          "cancelledAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "cancelledReason": {
+            "description": "Why a revised plan cancelled it",
+            "type": "string"
+          },
           "caseId": {
             "type": "string"
           },
@@ -7014,6 +7156,112 @@
         "summary": "How much of the model Zunft uses",
         "tags": [
           "Capacity"
+        ]
+      }
+    },
+    "/api/case-proposals/{id}/accept": {
+      "post": {
+        "description": "The case closes with the reason the proposing run gave; the proposal is marked accepted. Only a person decides — the case's runs never close it themselves.",
+        "operationId": "accept-case-proposal",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Case"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Agree with a run's proposal and close the case",
+        "tags": [
+          "Cases"
+        ]
+      }
+    },
+    "/api/case-proposals/{id}/reject": {
+      "post": {
+        "description": "The case stays open; the proposal is marked rejected and your note is told to the case's runs, so they stop proposing the same. Only a person decides — the case's runs never decide it themselves.",
+        "operationId": "reject-case-proposal",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RejectProposalBodyBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Case"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Say no to a run's proposal and keep the case going",
+        "tags": [
+          "Cases"
         ]
       }
     },

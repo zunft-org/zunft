@@ -89,6 +89,7 @@ export function followUp(
 export const gateLabels: Record<CaseGate['kind'], string> = {
 	design: 'Approve a design',
 	holds: 'A finding still holds',
+	proposal: 'A proposal',
 	ack: 'Ack a push',
 	fix: 'Ack a fix for failing checks',
 	pull: 'Open a pull request',
@@ -125,10 +126,15 @@ export function caseOrigin(c: Case): string {
 }
 
 /** Whether a decision keeps an agent from going on (a design, a question, dependencies, a finding
- *  that still holds), rather than finished work that waits to leave Zunft. */
+ *  that still holds, a proposal to stop the case), rather than finished work that waits to leave
+ *  Zunft. */
 export function blocksAgent(g: Pick<CaseGate, 'kind'>): boolean {
 	return (
-		g.kind === 'design' || g.kind === 'question' || g.kind === 'dependencies' || g.kind === 'holds'
+		g.kind === 'design' ||
+		g.kind === 'question' ||
+		g.kind === 'dependencies' ||
+		g.kind === 'holds' ||
+		g.kind === 'proposal'
 	);
 }
 

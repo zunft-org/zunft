@@ -124,9 +124,19 @@ WHERE (status = 'running' AND deadline < now()) OR (status = 'queued' AND create
 RETURNING id;
 
 -- name: InsertWorkItem :one
-INSERT INTO work_items (repo_id, title, description, base, created_by, finding_id, case_id)
-VALUES (@repo_id, @title, @description, @base, @created_by, @finding_id, @case_id)
+INSERT INTO work_items (repo_id, title, description, base, created_by, finding_id, case_id, design_id)
+VALUES (@repo_id, @title, @description, @base, @created_by, @finding_id, @case_id, @design_id)
 RETURNING *;
+
+-- name: WorkItemsForDesign :many
+-- A design's tickets: the plan's tasks, which a revision of it reconciles (D148).
+SELECT * FROM work_items WHERE design_id = @design_id ORDER BY created_at;
+
+-- name: CancelWorkItem :one
+-- A revised plan cancelled the ticket: its work is over, and it never holds the case again.
+UPDATE work_items SET cancelled_at = now(), cancelled_reason = @cancelled_reason
+WHERE id = @id AND cancelled_at IS NULL
+RETURNING id;
 
 -- name: SetWorkItemDependsOn :exec
 -- The ticket a work item's change builds on (D144): it is checked before the work item starts.

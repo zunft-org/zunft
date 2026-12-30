@@ -48,7 +48,48 @@ type Service struct {
 
 // New makes the service on the agents whose work cases are made of.
 func New(pool *pgxpool.Pool, ag agents.Set, o *outbox.Service, f *findings.Store, log *slog.Logger) *Service {
-	return &Service{pool: pool, q: dbq.New(pool), runs: ag.Runs, audit: ag.Audit, architect: ag.Architect, engineer: ag.Engineer, qa: ag.QA, deps: ag.Dependencies, outbox: o, findings: f, log: log}
+	s := &Service{pool: pool, q: dbq.New(pool), runs: ag.Runs, audit: ag.Audit, architect: ag.Architect, engineer: ag.Engineer, qa: ag.QA, deps: ag.Dependencies, outbox: o, findings: f, log: log}
+	// A need in a repository Zunft doesn't know becomes a case's proposal, filed in the submit's
+	// transaction (the architect's planFollowUp reports it then). A need in a repository the
+	// case's executed plan doesn't cover becomes a proposal to change the plan (D148).
+	ag.Architect.WithProposer(s.followUpProposal)
+	ag.Architect.WithRescopeProposer(s.rescopeProposal)
+	return s
+}
+
+// fileProposal files a case's proposal in the caller's transaction, unless one waits already
+// (one open proposal per case, D118).
+func (s *Service) fileProposal(ctx context.Context, tx pgx.Tx, q *dbq.Queries, caseID uuid.UUID, run runs.Run, action enum.CaseProposalAction, reason string) error {
+	if open, err := q.OpenProposalsForCase(ctx, caseID); err != nil {
+		return err
+	} else if len(open) > 0 {
+		return nil
+	}
+	if r := []rune(reason); len(r) > maxProposalReason {
+		reason = string(r[:maxProposalReason-1]) + "…"
+	}
+	p, err := q.InsertCaseProposal(ctx, dbq.InsertCaseProposalParams{
+		CaseID: caseID, RunID: run.ID, Role: run.Role, Action: action, Reason: reason,
+	})
+	if err != nil {
+		return err
+	}
+	return core.WriteAudit(ctx, q, run.Actor(), "case.propose", p.ID.String(), map[string]any{"case": caseID.String(), "action": action})
+}
+
+// followUpProposal files a case's proposal that it should stop: the change needs a repository
+// Zunft doesn't know, so the plan can't be carried out. One open proposal per case; when one
+// waits already, nothing more is filed.
+func (s *Service) followUpProposal(ctx context.Context, tx pgx.Tx, q *dbq.Queries, f engineer.FollowUp) error {
+	reason := fmt.Sprintf("The task %q needs a change in %s, a repository Zunft doesn't know, for its change to work: %s", f.Ticket.Title, f.Repo, f.Change)
+	return s.fileProposal(ctx, tx, q, f.Ticket.CaseID, f.Run, enum.CaseProposalStop, reason)
+}
+
+// rescopeProposal files a case's proposal to change its plan: the change needs a repository the
+// plan the case is carrying out doesn't cover, so the plan itself must be revised (D148).
+func (s *Service) rescopeProposal(ctx context.Context, tx pgx.Tx, q *dbq.Queries, f engineer.FollowUp) error {
+	reason := fmt.Sprintf("The task %q needs a change in %s, which the case's plan doesn't cover, for its change to work: %s", f.Ticket.Title, f.Repo, f.Change)
+	return s.fileProposal(ctx, tx, q, f.Ticket.CaseID, f.Run, enum.CaseProposalRescope, reason)
 }
 
 // OpenInput is a change a person asks for: in a repository, for a finding or not, as a case of
@@ -106,17 +147,20 @@ type Case struct {
 	// Design is the Architect's design for the case, if it has one (D103).
 	Design *CaseDesign `json:"design"`
 	// Check is the newest check of a finding case's finding, once its work was done (D104).
-	Check       *audit.FindingCheck `json:"check"`
-	Stages      []CaseStage         `json:"stages"`
-	Tickets     []CaseTicket        `json:"tickets"`
-	Reviews     []CaseReview        `json:"reviews"`
-	Gates       []CaseGate          `json:"gates"`
-	CreatedBy   string              `json:"createdBy" doc:"Who opened it; empty when Zunft did"`
-	CreatedAt   time.Time           `json:"createdAt"`
-	UpdatedAt   time.Time           `json:"updatedAt" doc:"Its latest activity"`
-	EndedAt     *time.Time          `json:"endedAt"`
-	ClosedBy    string              `json:"closedBy"`
-	CloseReason string              `json:"closeReason"`
+	Check   *audit.FindingCheck `json:"check"`
+	Stages  []CaseStage         `json:"stages"`
+	Tickets []CaseTicket        `json:"tickets"`
+	Reviews []CaseReview        `json:"reviews"`
+	Gates   []CaseGate          `json:"gates"`
+	// Proposals are the case's proposals (the run's word for whether it should stop), newest
+	// first; the open one is the decision among the gates.
+	Proposals   []Proposal `json:"proposals"`
+	CreatedBy   string     `json:"createdBy" doc:"Who opened it; empty when Zunft did"`
+	CreatedAt   time.Time  `json:"createdAt"`
+	UpdatedAt   time.Time  `json:"updatedAt" doc:"Its latest activity"`
+	EndedAt     *time.Time `json:"endedAt"`
+	ClosedBy    string     `json:"closedBy"`
+	CloseReason string     `json:"closeReason"`
 
 	// verifying: the case's finding is checked again once its work is done (D104); needsCheck:
 	// that time came and no check since, so Settle starts one; lastWork is when its tickets last
@@ -183,7 +227,7 @@ type CaseDesign struct {
 // fix, post, and pull: the push whose pull request a person opens), the change set (question) or
 // the dependency request (dependencies).
 type CaseGate struct {
-	Kind      string         `json:"kind" enum:"design,ack,fix,pull,post,question,dependencies,holds" doc:"pull: the change is pushed and a person opens its pull request"`
+	Kind      string         `json:"kind" enum:"design,ack,fix,pull,post,question,dependencies,holds,proposal" doc:"pull: the change is pushed and a person opens its pull request; proposal: a run asks to stop the case"`
 	ID        uuid.UUID      `json:"id"`
 	TicketID  *uuid.UUID     `json:"ticketId"`
 	ReviewID  *uuid.UUID     `json:"reviewId"`
@@ -370,7 +414,13 @@ func (s *Service) build(ctx context.Context, r dbq.Case, p pending) (Case, error
 	c.designs = designs
 	for _, d := range designs {
 		if d.Status == enum.DesignProposed {
-			c.Gates = append(c.Gates, CaseGate{Kind: "design", ID: d.ID, Title: "Approve the Architect's design", Role: runs.RoleArchitect, Stage: pipeline.StageDesign, Repo: d.Repo.Name, CreatedAt: designAt(d)})
+			title := "Approve the Architect's design"
+			if d.Revises != nil {
+				// A revision of the plan replaces it: approving it cancels the old plan's
+				// unfinished tickets (D148).
+				title = "Approve the revised design"
+			}
+			c.Gates = append(c.Gates, CaseGate{Kind: "design", ID: d.ID, Title: title, Role: runs.RoleArchitect, Stage: pipeline.StageDesign, Repo: d.Repo.Name, CreatedAt: designAt(d)})
 		}
 		c.addRepo(d.Repo.Name)
 		c.touch(d.CreatedAt, d.LatestRun, nil)
@@ -382,6 +432,38 @@ func (s *Service) build(ctx context.Context, r dbq.Case, p pending) (Case, error
 		st := deriveDesign(*d)
 		c.Design = &CaseDesign{Design: *d, Stage: st.Stage, State: st.State, Note: st.Status}
 	}
+	rows, err := s.q.CaseProposalsForCase(ctx, r.ID)
+	if err != nil {
+		return c, err
+	}
+	var props []Proposal
+	for _, rp := range rows {
+		p := proposalFrom(rp)
+		if rp.DecidedBy != nil {
+			if name, err := s.q.CaseUserName(ctx, *rp.DecidedBy); err == nil {
+				p.DecidedBy = name
+			}
+		}
+		if p.Status == enum.CaseProposalProposed {
+			title := runs.RoleName(p.Role) + " proposes to stop the case"
+			if p.Action == enum.CaseProposalRescope {
+				title = runs.RoleName(p.Role) + " proposes to change the plan"
+			}
+			c.Gates = append(c.Gates, CaseGate{
+				Kind: "proposal", ID: p.ID, Title: title,
+				Role: p.Role, Stage: pipeline.StageImplement, CreatedAt: p.CreatedAt,
+			})
+		}
+		at := p.CreatedAt
+		if p.DecidedAt != nil {
+			at = *p.DecidedAt
+		}
+		if at.After(c.UpdatedAt) {
+			c.UpdatedAt = at
+		}
+		props = append(props, p)
+	}
+	c.Proposals = props
 	c.Gates = append(c.Gates, caseGates(r.ID, p)...)
 	wis, err := s.q.WorkItemsForCase(ctx, r.ID)
 	if err != nil {
@@ -517,6 +599,12 @@ func (c *Case) touch(created time.Time, run *runs.Run, ob *outbox.Item) {
 
 // Close closes a case a person doesn't want worked on any more.
 func (s *Service) Close(ctx context.Context, by core.User, id uuid.UUID, reason string) (Case, error) {
+	return s.close(ctx, by, id, reason, nil)
+}
+
+// close is Close plus one more step in the same transaction, for a decision that closes the case
+// as part of deciding it (a proposal a person accepted): both happen, or neither.
+func (s *Service) close(ctx context.Context, by core.User, id uuid.UUID, reason string, after func(ctx context.Context, tx pgx.Tx, q *dbq.Queries) error) (Case, error) {
 	reason = strings.TrimSpace(reason)
 	if len(reason) > 1000 {
 		return Case{}, core.Invalid("The reason must be at most 1000 characters.")
@@ -530,6 +618,11 @@ func (s *Service) Close(ctx context.Context, by core.User, id uuid.UUID, reason 
 			return core.Invalid("The case is closed already.")
 		} else if err != nil {
 			return err
+		}
+		if after != nil {
+			if err := after(ctx, tx, q); err != nil {
+				return err
+			}
 		}
 		return core.WriteAudit(ctx, q, core.UserActor(by), "case.close", id.String(), map[string]any{"reason": reason})
 	})

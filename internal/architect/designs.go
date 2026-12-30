@@ -59,6 +59,26 @@ type Service struct {
 	runs *runs.Service
 	// engineer makes the tickets of an approved design and starts the Engineer on them.
 	engineer *engineer.Service
+	// propose files a case's proposal when a follow-up can't be planned because the repository
+	// isn't known: the cases service provides it. Finding the plan wrong is a person's decision,
+	// not a note in the change's summary.
+	propose func(ctx context.Context, tx pgx.Tx, q *dbq.Queries, f engineer.FollowUp) error
+	// proposeRescope files a case's proposal to change its plan: a need in a repository the
+	// executed plan doesn't cover, so the plan itself must be revised (D148).
+	proposeRescope func(ctx context.Context, tx pgx.Tx, q *dbq.Queries, f engineer.FollowUp) error
+}
+
+// WithProposer sets how a need in a repository Zunft doesn't know becomes a case's proposal: the
+// cases service files it, in the submit's transaction, and planFollowUp then reports Proposed.
+func (s *Service) WithProposer(f func(ctx context.Context, tx pgx.Tx, q *dbq.Queries, fu engineer.FollowUp) error) {
+	s.propose = f
+}
+
+// WithRescopeProposer sets how a need in a repository the case's executed plan doesn't cover
+// becomes a proposal to change the plan (D148): the cases service files it, in the submit's
+// transaction.
+func (s *Service) WithRescopeProposer(f func(ctx context.Context, tx pgx.Tx, q *dbq.Queries, fu engineer.FollowUp) error) {
+	s.proposeRescope = f
 }
 
 // Config is the Architect's settings (D103).
@@ -93,6 +113,22 @@ type Design struct {
 	Chosen    *int            `json:"chosen"`
 	LatestRun *runs.Run       `json:"latestRun"`
 	Versions  []DesignVersion `json:"versions"`
+	// Revises is the case's earlier plan this design revises (D148): approving it reconciles the
+	// case, cancelling the old plan's unfinished tickets. A revision waits for a person; Zunft
+	// doesn't start it on its own.
+	Revises *uuid.UUID `json:"revises,omitempty" doc:"The design this one revises: the case's plan was revised (D148)"`
+	// Reconcile is what approving the design did to the plan it revises, once it was approved
+	// (D148): how many of the old plan's tickets it cancelled, and how many the new plan started
+	// (the old plan's other repositories kept their shipped work).
+	Reconcile *Reconcile `json:"reconcile,omitempty" doc:"What approving a revised plan did to the old plan's tickets"`
+}
+
+// Reconcile is what approving a revised plan (D148) did to the case: the old plan's tickets that
+// hadn't shipped were cancelled, and the new plan's tickets started (in the repositories the old
+// plan hadn't shipped, that is; the others keep their merged change and get no ticket).
+type Reconcile struct {
+	Cancelled int `json:"cancelled" doc:"How many of the old plan's tickets were cancelled"`
+	Started   int `json:"started" doc:"How many of the new plan's tickets started"`
 }
 
 // DesignVersion is one run's proposal.
@@ -211,14 +247,26 @@ func (s *Service) CreateDesign(ctx context.Context, by core.User, in DesignCreat
 // the ticket's case, for that repository alone, owned by whoever owns the ticket. It plans
 // nothing where the case has work in that repository already (the plan's other task, most
 // likely), where Zunft doesn't know the repository, where the Architect doesn't run, or once the
-// case has its share of plans.
+// case has its share of plans (revisions of a plan don't count: D148). A repository Zunft
+// doesn't know becomes a proposal to stop the case (D147): the plan can't cover what the change
+// needs, so a person decides whether the case should go on at all instead of finding out from
+// the change's summary. A repository a plan the case is carrying out doesn't cover becomes a
+// proposal to change the plan (D148): the plan itself is wrong, and revising it cancels started
+// work, so a person decides whether to ask the Architect for it. Without an executed plan the
+// need stays a follow-up, as before.
 func (s *Service) planFollowUp(ctx context.Context, tx pgx.Tx, q *dbq.Queries, f engineer.FollowUp) (engineer.Planned, error) {
 	if !s.Plans() {
 		return engineer.Left, nil
 	}
 	repo, err := q.GetRepoByName(ctx, f.Repo)
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && repo.ArchivedAt != nil) {
-		return engineer.Left, nil
+		if s.propose == nil || f.Run.ID == uuid.Nil {
+			return engineer.Left, nil
+		}
+		if err := s.propose(ctx, tx, q, f); err != nil {
+			return engineer.Left, err
+		}
+		return engineer.Proposed, nil
 	}
 	if err != nil {
 		return engineer.Left, err
@@ -226,7 +274,20 @@ func (s *Service) planFollowUp(ctx context.Context, tx pgx.Tx, q *dbq.Queries, f
 	if covered, err := q.CaseCoversRepo(ctx, dbq.CaseCoversRepoParams{CaseID: f.Ticket.CaseID, RepoID: repo.ID}); err != nil || covered {
 		return engineer.Covered, err
 	}
-	if n, err := q.CountDesignsForCase(ctx, f.Ticket.CaseID); err != nil || n >= maxCasePlans {
+	// The case is carrying out its plan: adding a repository it didn't cover means the plan
+	// doesn't fit the work. That is a person's decision, not a plan made on the side.
+	if executing, err := q.CaseHasApprovedPlan(ctx, f.Ticket.CaseID); err != nil {
+		return engineer.Left, err
+	} else if executing {
+		if s.proposeRescope == nil || f.Run.ID == uuid.Nil {
+			return engineer.Left, nil
+		}
+		if err := s.proposeRescope(ctx, tx, q, f); err != nil {
+			return engineer.Left, err
+		}
+		return engineer.Proposed, nil
+	}
+	if n, err := q.CountCasePlans(ctx, f.Ticket.CaseID); err != nil || n >= maxCasePlans {
 		return engineer.Left, err
 	}
 	from, err := q.GetRepo(ctx, f.Ticket.RepoID)
@@ -339,7 +400,7 @@ func (s *Service) designFrom(ctx context.Context, d dbq.Design) (Design, error) 
 	}
 	out := Design{
 		ID: d.ID, CaseID: d.CaseID, Repo: repo, Title: d.Title, Ask: d.Ask, FindingID: d.FindingID, Status: d.Status,
-		CreatedAt: d.CreatedAt, DecidedAt: d.DecidedAt, Versions: []DesignVersion{},
+		CreatedAt: d.CreatedAt, DecidedAt: d.DecidedAt, Versions: []DesignVersion{}, Revises: d.Revises,
 	}
 	if d.Chosen != nil {
 		c := int(*d.Chosen)
@@ -369,6 +430,25 @@ func (s *Service) designFrom(ctx context.Context, d dbq.Design) (Design, error) 
 		dv := designVersionFrom(v)
 		dv.FeedbackBy = name(v.FeedbackBy)
 		out.Versions = append(out.Versions, dv)
+	}
+	if d.Status == enum.DesignApproved && d.Revises != nil {
+		// The plan is revised and the reconciling done (D148): what it did lives on the case's
+		// tickets, and the new plan's, so the timeline can say it.
+		old, err := s.q.WorkItemsForDesign(ctx, d.Revises)
+		if err != nil {
+			return out, err
+		}
+		cancelled := 0
+		for _, t := range old {
+			if t.CancelledAt != nil {
+				cancelled++
+			}
+		}
+		started, err := s.q.WorkItemsForDesign(ctx, &d.ID)
+		if err != nil {
+			return out, err
+		}
+		out.Reconcile = &Reconcile{Cancelled: cancelled, Started: len(started)}
 	}
 	return out, nil
 }
@@ -632,7 +712,9 @@ func (s *Service) ProposeDesign(ctx context.Context, version uuid.UUID, options 
 			return err
 		}
 		asked := len(vs) > 1 && vs[1].Feedback != ""
-		if asked || !grounded(options) || !s.runs.RoleOn(runs.RoleEngineer) {
+		// A revision waits for a person: approving it cancels started work, so Zunft doesn't
+		// start it on its own even when every quote was found (D148).
+		if asked || d.Revises != nil || !grounded(options) || !s.runs.RoleOn(runs.RoleEngineer) {
 			return nil
 		}
 		return s.start(ctx, tx, q, d, designVersionFrom(vs[0]), nil, d.CreatedBy, planActor)
@@ -686,14 +768,29 @@ func (s *Service) ApproveDesign(ctx context.Context, by core.User, id uuid.UUID,
 
 // start approves a proposed design's recommended option and starts its tickets in the case.
 // decidedBy is the engineer who approved it, nil when Zunft starts it because every quote was
-// found; owner is whose tickets they are.
+// found; owner is whose tickets they are. A revision of the case's plan (d.Revises, D148)
+// reconciles it first: the plan it revises' tickets that haven't shipped are cancelled, so the
+// case never carries out two plans at once, and the repositories whose work shipped get no new
+// ticket — the merged change already fulfils the plan there.
 func (s *Service) start(ctx context.Context, tx pgx.Tx, q *dbq.Queries, d dbq.Design, v DesignVersion, decidedBy, owner *uuid.UUID, actor core.Actor) error {
 	if _, err := q.ApproveDesign(ctx, dbq.ApproveDesignParams{ID: d.ID, DecidedBy: decidedBy, Chosen: ptr(int32(v.Recommended))}); err != nil {
 		return err
 	}
-	if err := core.WriteAudit(ctx, q, actor, "design.approve", d.ID.String(), map[string]any{
+	cancelled := 0
+	kept := map[string]bool{}
+	if d.Revises != nil {
+		var err error
+		if cancelled, kept, err = s.reconcile(ctx, tx, q, actor, d); err != nil {
+			return err
+		}
+	}
+	audit := map[string]any{
 		"version": v.Version, "option": v.Options[v.Recommended].Title, "tickets": len(v.Tickets), "automatic": decidedBy == nil,
-	}); err != nil {
+	}
+	if d.Revises != nil {
+		audit["revised"], audit["cancelled"], audit["kept"] = true, cancelled, len(kept)
+	}
+	if err := core.WriteAudit(ctx, q, actor, "design.approve", d.ID.String(), audit); err != nil {
 		return err
 	}
 	repos := map[string]uuid.UUID{}
@@ -708,9 +805,14 @@ func (s *Service) start(ctx context.Context, tx pgx.Tx, q *dbq.Queries, d dbq.De
 	// The tickets are made first, in the design's order, so a ticket's dependsOn (D144) can
 	// name the work item it waits for. One whose dependency's change is ready by then starts at
 	// once; the rest wait for it in the worker's sweep: their change builds on an earlier one's,
-	// which is still being made. Creating a ticket never starts a new run by itself.
-	made := make([]uuid.UUID, len(v.Tickets))
+	// which is still being made. Creating a ticket never starts a new run by itself. A ticket in
+	// a repository whose work the old plan shipped is skipped: the merged change fulfils the
+	// plan there, and nothing starts again.
+	made := make([]*uuid.UUID, len(v.Tickets))
 	for i, t := range v.Tickets {
+		if kept[t.Repo] {
+			continue
+		}
 		repoID, ok := repos[t.Repo]
 		if !ok {
 			repoID = own.ID
@@ -720,24 +822,29 @@ func (s *Service) start(ctx context.Context, tx pgx.Tx, q *dbq.Queries, d dbq.De
 			return err
 		}
 		wi, err := s.engineer.MakeTicket(ctx, tx, q, actor, dbq.InsertWorkItemParams{
-			RepoID: repo.ID, Title: t.Title, Description: ticketText(d, v, v.Recommended, i), Base: repo.DefaultBranch, CreatedBy: owner, CaseID: d.CaseID, FindingID: d.FindingID,
+			RepoID: repo.ID, Title: t.Title, Description: ticketText(d, v, v.Recommended, i), Base: repo.DefaultBranch,
+			CreatedBy: owner, CaseID: d.CaseID, FindingID: d.FindingID, DesignID: &d.ID,
 		}, map[string]any{"repo": repo.Name, "design": d.ID.String()}, false)
 		if err != nil {
 			return err
 		}
-		made[i] = wi.ID
-		if t.DependsOn > 0 {
-			dep := made[t.DependsOn-1]
-			if err := q.SetWorkItemDependsOn(ctx, dbq.SetWorkItemDependsOnParams{ID: wi.ID, DependsOn: &dep}); err != nil {
-				return err
-			}
-		}
+		made[i] = &wi.ID
 	}
 	for i, t := range v.Tickets {
-		if t.DependsOn > 0 {
-			continue // its dependency's change isn't made yet; the sweep starts it when it is (D144)
+		if made[i] == nil {
+			continue // the repository's work shipped with the old plan
 		}
-		wi, err := q.GetWorkItem(ctx, made[i])
+		if t.DependsOn > 0 {
+			if dep := made[t.DependsOn-1]; dep != nil {
+				if err := q.SetWorkItemDependsOn(ctx, dbq.SetWorkItemDependsOnParams{ID: *made[i], DependsOn: dep}); err != nil {
+					return err
+				}
+				continue // its dependency's change isn't made yet; the sweep starts it when it is (D144)
+			}
+			// Its dependency is a repository the old plan shipped: that work is on the merged
+			// change, so this ticket can start at once.
+		}
+		wi, err := q.GetWorkItem(ctx, *made[i])
 		if err != nil {
 			return err
 		}
@@ -748,6 +855,97 @@ func (s *Service) start(ctx context.Context, tx pgx.Tx, q *dbq.Queries, d dbq.De
 	return nil
 }
 
+// reconcile is what approving a revision of the case's plan does (D148), in the caller's
+// transaction, which holds the case's lock: the plan it revises' tickets that haven't shipped
+// are cancelled — together with the case's tickets that build on them — so the case is one plan
+// again. A ticket ships when its change was merged or none was needed; its repository's work is
+// then on the branch, and the new plan needs no ticket there. It returns how many tickets were
+// cancelled, and the repositories whose shipped work the new plan keeps.
+func (s *Service) reconcile(ctx context.Context, tx pgx.Tx, q *dbq.Queries, actor core.Actor, d dbq.Design) (int, map[string]bool, error) {
+	old, err := q.GetDesign(ctx, *d.Revises)
+	if err != nil {
+		return 0, nil, err
+	}
+	if _, err := q.LockCase(ctx, d.CaseID); err != nil {
+		return 0, nil, err
+	}
+	oldt, err := q.WorkItemsForDesign(ctx, &old.ID)
+	if err != nil {
+		return 0, nil, err
+	}
+	reason := "cancelled by the revised plan"
+
+	// ships says whether the ticket's change is on the branch as done work: merged, or nothing
+	// was needed (D111).
+	ships := func(t dbq.WorkItem) bool {
+		if cs, err := q.LatestChangeSetForWorkItem(ctx, t.ID); err == nil && (cs.MergedAt != nil || cs.Status == enum.ChangeSetEmpty) {
+			return true
+		}
+		if prs, err := q.PullRequestsForWorkItem(ctx, &t.ID); err == nil {
+			for _, pr := range prs {
+				if pr.State == enum.PullMerged {
+					return true
+				}
+			}
+		}
+		return false
+	}
+
+	kept := map[string]bool{}
+	toCancel := map[uuid.UUID]struct{}{}
+	for _, t := range oldt {
+		if ships(t) {
+			repo, err := s.runs.Repo(ctx, t.RepoID)
+			if err != nil {
+				return 0, nil, err
+			}
+			kept[repo.Name] = true
+			continue
+		}
+		toCancel[t.ID] = struct{}{}
+	}
+	// The case's tickets under the old plan, wherever they came from, are under it with the old
+	// plan's: a ticket that builds on one that is cancelled has nothing to build on (D144).
+	if len(toCancel) > 0 {
+		items, err := q.WorkItemsForCase(ctx, d.CaseID)
+		if err != nil {
+			return 0, nil, err
+		}
+		for {
+			moved := false
+			for _, t := range items {
+				if t.DependsOn == nil {
+					continue
+				}
+				if _, cancelled := toCancel[t.ID]; cancelled {
+					continue
+				}
+				if _, depends := toCancel[*t.DependsOn]; !depends {
+					continue
+				}
+				if ships(t) {
+					continue
+				}
+				toCancel[t.ID] = struct{}{}
+				moved = true
+			}
+			if !moved {
+				break
+			}
+		}
+	}
+	for id := range toCancel {
+		wi, err := q.GetWorkItem(ctx, id)
+		if err != nil {
+			return 0, nil, err
+		}
+		if err := s.engineer.CancelTask(ctx, tx, q, actor, wi, reason); err != nil {
+			return 0, nil, err
+		}
+	}
+	return len(toCancel), kept, nil
+}
+
 // ticket makes one of a design's tickets in its case and starts the Engineer on it. A ticket of
 // a finding's design remembers the finding, as one made from it directly does (D95).
 func (s *Service) ticket(ctx context.Context, tx pgx.Tx, q *dbq.Queries, d dbq.Design, repoID uuid.UUID, title, text string, owner *uuid.UUID, actor core.Actor) error {
@@ -756,7 +954,7 @@ func (s *Service) ticket(ctx context.Context, tx pgx.Tx, q *dbq.Queries, d dbq.D
 		return err
 	}
 	_, err = s.engineer.MakeTicket(ctx, tx, q, actor, dbq.InsertWorkItemParams{
-		RepoID: repo.ID, Title: title, Description: text, Base: repo.DefaultBranch, CreatedBy: owner, CaseID: d.CaseID, FindingID: d.FindingID,
+		RepoID: repo.ID, Title: title, Description: text, Base: repo.DefaultBranch, CreatedBy: owner, CaseID: d.CaseID, FindingID: d.FindingID, DesignID: &d.ID,
 	}, map[string]any{"repo": repo.Name, "design": d.ID.String()}, true)
 	return err
 }
@@ -849,6 +1047,14 @@ func (s *Service) ReviseDesign(ctx context.Context, by core.User, id uuid.UUID, 
 	return s.Design(ctx, id)
 }
 
+// StartRevisionDesign starts the Architect on a revision of a case's plan (D148), in the
+// caller's transaction: the design was made as a revision (its revises names the plan it
+// replaces), and its run drafts the new plan. Approving it reconciles the case with what the
+// old plan started.
+func (s *Service) StartRevisionDesign(ctx context.Context, tx pgx.Tx, q *dbq.Queries, by *uuid.UUID, actor core.Actor, d dbq.Design) (runs.Run, error) {
+	return s.startArchitect(ctx, tx, q, by, actor, d)
+}
+
 // ProposedDesigns lists the designs that wait for an engineer.
 func (s *Service) CountProposedDesigns(ctx context.Context) (int, error) {
 	n, err := s.q.CountProposedDesigns(ctx)
@@ -867,6 +1073,18 @@ func (s *Service) briefDesign(ctx context.Context, run runs.Run, repo runs.Repo,
 	b.Vars["MaxOptions"], b.Vars["MaxTickets"] = fmt.Sprint(maxDesignOptions), fmt.Sprint(maxDesignTickets)
 	if d.FollowUpOf != nil {
 		b.Vars["FollowUp"] = "yes"
+	}
+	if d.Revises != nil {
+		// A revision of the case's plan (D148): the Architect reads the plan it replaces, whose
+		// tickets the case is still carrying out, next to the ask that says why it must change.
+		if old, err := s.q.GetDesign(ctx, *d.Revises); err == nil {
+			if olds, err := s.q.DesignVersions(ctx, old.ID); err == nil && len(olds) > 0 {
+				b.Vars["Revised"] = designText(designVersionFrom(olds[0]))
+			}
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		b.Vars["Revision"] = "yes"
 	}
 	if d.FindingID != nil {
 		f, err := s.q.GetFindingBrief(ctx, *d.FindingID)

@@ -154,6 +154,34 @@ func (s *Service) Detail(ctx context.Context, id uuid.UUID) (CaseDetail, error) 
 		}
 		outboxEvents(add, v.Outbox, "QA's review")
 	}
+	// A proposal about the case — to stop it, or to change its plan (D148) — and the person's
+	// decision on it.
+	for _, p := range c.Proposals {
+		who := runs.RoleName(p.Role)
+		proposed := "proposed to stop the case"
+		if p.Action == enum.CaseProposalRescope {
+			proposed = "proposed to change the plan"
+		}
+		add(CaseEvent{At: p.CreatedAt, Role: p.Role, Who: who, Text: proposed, Detail: clip(p.Reason, 200), RunID: &p.RunID})
+		if p.DecidedAt == nil {
+			continue
+		}
+		who = cmp.Or(p.DecidedBy, "Someone")
+		switch p.Status {
+		case enum.CaseProposalAccepted:
+			text := "agreed: the case closes"
+			if p.Action == enum.CaseProposalRescope {
+				text = "agreed: the plan is revised"
+			}
+			add(CaseEvent{At: *p.DecidedAt, Role: "person", Who: who, Text: text, Detail: clip(p.Reason, 200)})
+		case enum.CaseProposalRejected:
+			detail := ""
+			if p.Decision != "" {
+				detail = ": " + clip(p.Decision, 200)
+			}
+			add(CaseEvent{At: *p.DecidedAt, Role: "person", Who: who, Text: "kept the case going" + detail})
+		}
+	}
 	if c.EndedAt != nil {
 		switch c.Status {
 		case enum.CaseClosed:
@@ -273,10 +301,21 @@ func (s *Service) designEvents(ctx context.Context, add func(CaseEvent), d archi
 			// Nobody had to approve it: every quote it rests on was found (D112).
 			add(CaseEvent{At: *d.DecidedAt, Role: "zunft", Who: "Zunft",
 				Text: fmt.Sprintf("found every quote of the design in the code; %s started", started), Detail: detail})
-		} else {
-			add(CaseEvent{At: *d.DecidedAt, Role: "person", Who: d.DecidedBy,
-				Text: fmt.Sprintf("approved the design; %s started", started), Detail: detail})
+			return rs, nil
 		}
+		if d.Revises != nil {
+			// Approving a revision of the plan reconciled the case with it (D148): the plan it
+			// revises' tickets that hadn't shipped were cancelled, the rest had, and the new
+			// plan's tickets started in what was left.
+			if d.Reconcile != nil {
+				text := fmt.Sprintf("approved the revised design; %s cancelled from the old plan, and %s started",
+					plural(d.Reconcile.Cancelled, "task", "tasks"), plural(d.Reconcile.Started, "task", "tasks"))
+				add(CaseEvent{At: *d.DecidedAt, Role: "person", Who: d.DecidedBy, Text: text, Detail: detail})
+				return rs, nil
+			}
+		}
+		add(CaseEvent{At: *d.DecidedAt, Role: "person", Who: d.DecidedBy,
+			Text: fmt.Sprintf("approved the design; %s started", started), Detail: detail})
 	}
 	if d.Status == enum.DesignSkipped && d.LatestRun != nil && d.LatestRun.FinishedAt != nil {
 		add(CaseEvent{At: *d.LatestRun.FinishedAt, Role: "zunft", Who: "Zunft",

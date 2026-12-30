@@ -78,6 +78,7 @@ export const keysByTable: Record<string, string[][]> = {
 		['cases'],
 		['case']
 	],
+	case_proposals: [['cases'], ['case'], ['approvals-summary']],
 	dependency_commands: [['dependency-requests'], ['repo-dependencies']],
 	services: [
 		['services'],

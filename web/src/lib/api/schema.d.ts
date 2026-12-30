@@ -75,6 +75,46 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/case-proposals/{id}/accept': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Agree with a run's proposal and close the case
+		 * @description The case closes with the reason the proposing run gave; the proposal is marked accepted. Only a person decides — the case's runs never close it themselves.
+		 */
+		post: operations['accept-case-proposal'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/case-proposals/{id}/reject': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Say no to a run's proposal and keep the case going
+		 * @description The case stays open; the proposal is marked rejected and your note is told to the case's runs, so they stop proposing the same. Only a person decides — the case's runs never decide it themselves.
+		 */
+		post: operations['reject-case-proposal'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/case-suggestions/{id}': {
 		parameters: {
 			query?: never;
@@ -1938,6 +1978,7 @@ export interface components {
 			 * @enum {string}
 			 */
 			kind: 'task' | 'finding' | 'review';
+			proposals: components['schemas']['Proposal'][];
 			repos: string[];
 			reviews: components['schemas']['CaseReview'][];
 			stages: components['schemas']['CaseStage'][];
@@ -1975,7 +2016,11 @@ export interface components {
 			id: string;
 			latestRun: components['schemas']['Run'];
 			note: string;
+			/** @description What approving a revised plan did to the old plan's tickets */
+			reconcile?: components['schemas']['Reconcile'];
 			repo: components['schemas']['Repo'];
+			/** @description The design this one revises: the case's plan was revised (D148) */
+			revises?: string;
 			/** @enum {string} */
 			stage: 'design' | 'done';
 			/** @enum {string} */
@@ -2012,6 +2057,7 @@ export interface components {
 			 * @enum {string}
 			 */
 			kind: 'task' | 'finding' | 'review';
+			proposals: components['schemas']['Proposal'][];
 			repos: string[];
 			reviews: components['schemas']['CaseReview'][];
 			stages: components['schemas']['CaseStage'][];
@@ -2050,10 +2096,19 @@ export interface components {
 			createdAt: string;
 			id: string;
 			/**
-			 * @description pull: the change is pushed and a person opens its pull request
+			 * @description pull: the change is pushed and a person opens its pull request; proposal: a run asks to stop the case
 			 * @enum {string}
 			 */
-			kind: 'design' | 'ack' | 'fix' | 'pull' | 'post' | 'question' | 'dependencies' | 'holds';
+			kind:
+				| 'design'
+				| 'ack'
+				| 'fix'
+				| 'pull'
+				| 'post'
+				| 'question'
+				| 'dependencies'
+				| 'holds'
+				| 'proposal';
 			repo: string;
 			reviewId: string | null;
 			/** @description The agent that asks */
@@ -2106,6 +2161,10 @@ export interface components {
 			automatic: boolean;
 			/** @description Branch the change starts from */
 			base: string;
+			/** Format: date-time */
+			cancelledAt?: string;
+			/** @description Why a revised plan cancelled it */
+			cancelledReason?: string;
 			caseId: string;
 			changeSet: components['schemas']['ChangeSet'];
 			/** Format: date-time */
@@ -2440,7 +2499,11 @@ export interface components {
 			findingId: string | null;
 			id: string;
 			latestRun: components['schemas']['Run'];
+			/** @description What approving a revised plan did to the old plan's tickets */
+			reconcile?: components['schemas']['Reconcile'];
 			repo: components['schemas']['Repo'];
+			/** @description The design this one revises: the case's plan was revised (D148) */
+			revises?: string;
 			/**
 			 * @description drafting: the Architect works on it; proposed: it waits for an engineer; skipped: the Architect produced none, and the Engineer works from the task as written
 			 * @enum {string}
@@ -2991,6 +3054,29 @@ export interface components {
 			/** Format: int64 */
 			tokens: number;
 		};
+		Proposal: {
+			/**
+			 * @description What the proposal asks
+			 * @enum {string}
+			 */
+			action: 'stop' | 'rescope';
+			caseId: string;
+			/** Format: date-time */
+			createdAt: string;
+			/** Format: date-time */
+			decidedAt?: string;
+			/** @description Who decided it, when it did */
+			decidedBy?: string;
+			/** @description A person's note on keeping the case going */
+			decision?: string;
+			id: string;
+			/** @description Why, for the engineer who decides */
+			reason: string;
+			role: string;
+			runId: string;
+			/** @enum {string} */
+			status: 'proposed' | 'accepted' | 'rejected';
+		};
 		ProposeBody: {
 			content: string;
 			/**
@@ -3066,6 +3152,18 @@ export interface components {
 			/** Format: int64 */
 			ttftMs: number | null;
 		};
+		Reconcile: {
+			/**
+			 * Format: int64
+			 * @description How many of the old plan's tickets were cancelled
+			 */
+			cancelled: number;
+			/**
+			 * Format: int64
+			 * @description How many of the new plan's tickets started
+			 */
+			started: number;
+		};
 		Reference: {
 			commit: string;
 			excerpt: string;
@@ -3115,6 +3213,10 @@ export interface components {
 		};
 		RejectInputBody: {
 			/** @description Why, for whoever proposed it */
+			note?: string;
+		};
+		RejectProposalBodyBody: {
+			/** @description Why the case goes on, told to its runs so nobody proposes the same again */
 			note?: string;
 		};
 		RemoveDependencyCommandBodyBody: {
@@ -3838,6 +3940,10 @@ export interface components {
 			automatic: boolean;
 			/** @description Branch the change starts from */
 			base: string;
+			/** Format: date-time */
+			cancelledAt?: string;
+			/** @description Why a revised plan cancelled it */
+			cancelledReason?: string;
 			caseId: string;
 			changeSet: components['schemas']['ChangeSet'];
 			/** Format: date-time */
@@ -3977,6 +4083,72 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['Capacity'];
+				};
+			};
+			/** @description Error */
+			default: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ErrorModel'];
+				};
+			};
+		};
+	};
+	'accept-case-proposal': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description OK */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Case'];
+				};
+			};
+			/** @description Error */
+			default: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ErrorModel'];
+				};
+			};
+		};
+	};
+	'reject-case-proposal': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['RejectProposalBodyBody'];
+			};
+		};
+		responses: {
+			/** @description OK */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Case'];
 				};
 			};
 			/** @description Error */

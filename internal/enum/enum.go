@@ -285,3 +285,26 @@ const (
 	// DependencyReplaced: an approved command covers its files (D120).
 	DependencyReplaced DependencyStatus = "replaced"
 )
+
+// CaseProposalStatus is where a run's proposal about its case stands (case_proposals.status).
+type CaseProposalStatus string
+
+const (
+	// CaseProposalProposed: it waits for a person.
+	CaseProposalProposed CaseProposalStatus = "proposed"
+	// CaseProposalAccepted: a person agreed; the case closed with the agent's reason.
+	CaseProposalAccepted CaseProposalStatus = "accepted"
+	// CaseProposalRejected: a person said no, with a note the case's runs are told.
+	CaseProposalRejected CaseProposalStatus = "rejected"
+)
+
+// CaseProposalAction is what a proposal asks for (case_proposals.action).
+type CaseProposalAction string
+
+const (
+	// CaseProposalStop: the case isn't needed; nothing should work on it any more.
+	CaseProposalStop CaseProposalAction = "stop"
+	// CaseProposalRescope: the case's plan doesn't fit what the work found; it should be
+	// revised (D148).
+	CaseProposalRescope CaseProposalAction = "rescope"
+)

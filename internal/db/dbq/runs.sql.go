@@ -117,6 +117,25 @@ func (q *Queries) CancelRun(ctx context.Context, arg CancelRunParams) (Run, erro
 	return i, err
 }
 
+const cancelWorkItem = `-- name: CancelWorkItem :one
+UPDATE work_items SET cancelled_at = now(), cancelled_reason = $1
+WHERE id = $2 AND cancelled_at IS NULL
+RETURNING id
+`
+
+type CancelWorkItemParams struct {
+	CancelledReason string
+	ID              uuid.UUID
+}
+
+// A revised plan cancelled the ticket: its work is over, and it never holds the case again.
+func (q *Queries) CancelWorkItem(ctx context.Context, arg CancelWorkItemParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, cancelWorkItem, arg.CancelledReason, arg.ID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const caseChangeSetByRepoHead = `-- name: CaseChangeSetByRepoHead :one
 SELECT cs.head_sha, cs.branch, b.bundle FROM change_sets cs
 JOIN work_items wi ON wi.id = cs.work_item_id
@@ -729,7 +748,7 @@ func (q *Queries) GetRunHandover(ctx context.Context, id uuid.UUID) (string, err
 }
 
 const getWorkItem = `-- name: GetWorkItem :one
-SELECT id, repo_id, title, description, base, created_by, created_at, finding_id, case_id, depends_on FROM work_items WHERE id = $1
+SELECT id, repo_id, title, description, base, created_by, created_at, finding_id, case_id, depends_on, design_id, cancelled_at, cancelled_reason FROM work_items WHERE id = $1
 `
 
 func (q *Queries) GetWorkItem(ctx context.Context, id uuid.UUID) (WorkItem, error) {
@@ -746,6 +765,9 @@ func (q *Queries) GetWorkItem(ctx context.Context, id uuid.UUID) (WorkItem, erro
 		&i.FindingID,
 		&i.CaseID,
 		&i.DependsOn,
+		&i.DesignID,
+		&i.CancelledAt,
+		&i.CancelledReason,
 	)
 	return i, err
 }
@@ -1076,9 +1098,9 @@ func (q *Queries) InsertRunEvent(ctx context.Context, arg InsertRunEventParams) 
 }
 
 const insertWorkItem = `-- name: InsertWorkItem :one
-INSERT INTO work_items (repo_id, title, description, base, created_by, finding_id, case_id)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, repo_id, title, description, base, created_by, created_at, finding_id, case_id, depends_on
+INSERT INTO work_items (repo_id, title, description, base, created_by, finding_id, case_id, design_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+RETURNING id, repo_id, title, description, base, created_by, created_at, finding_id, case_id, depends_on, design_id, cancelled_at, cancelled_reason
 `
 
 type InsertWorkItemParams struct {
@@ -1089,6 +1111,7 @@ type InsertWorkItemParams struct {
 	CreatedBy   *uuid.UUID
 	FindingID   *uuid.UUID
 	CaseID      uuid.UUID
+	DesignID    *uuid.UUID
 }
 
 func (q *Queries) InsertWorkItem(ctx context.Context, arg InsertWorkItemParams) (WorkItem, error) {
@@ -1100,6 +1123,7 @@ func (q *Queries) InsertWorkItem(ctx context.Context, arg InsertWorkItemParams) 
 		arg.CreatedBy,
 		arg.FindingID,
 		arg.CaseID,
+		arg.DesignID,
 	)
 	var i WorkItem
 	err := row.Scan(
@@ -1113,6 +1137,9 @@ func (q *Queries) InsertWorkItem(ctx context.Context, arg InsertWorkItemParams) 
 		&i.FindingID,
 		&i.CaseID,
 		&i.DependsOn,
+		&i.DesignID,
+		&i.CancelledAt,
+		&i.CancelledReason,
 	)
 	return i, err
 }
@@ -1418,7 +1445,7 @@ func (q *Queries) ListRuns(ctx context.Context, maxRows int32) ([]Run, error) {
 }
 
 const listWorkItems = `-- name: ListWorkItems :many
-SELECT id, repo_id, title, description, base, created_by, created_at, finding_id, case_id, depends_on FROM work_items ORDER BY created_at DESC LIMIT $1
+SELECT id, repo_id, title, description, base, created_by, created_at, finding_id, case_id, depends_on, design_id, cancelled_at, cancelled_reason FROM work_items ORDER BY created_at DESC LIMIT $1
 `
 
 func (q *Queries) ListWorkItems(ctx context.Context, maxRows int32) ([]WorkItem, error) {
@@ -1441,6 +1468,9 @@ func (q *Queries) ListWorkItems(ctx context.Context, maxRows int32) ([]WorkItem,
 			&i.FindingID,
 			&i.CaseID,
 			&i.DependsOn,
+			&i.DesignID,
+			&i.CancelledAt,
+			&i.CancelledReason,
 		); err != nil {
 			return nil, err
 		}
@@ -2243,6 +2273,45 @@ func (q *Queries) UploadChangeSet(ctx context.Context, arg UploadChangeSetParams
 		&i.PrBody,
 	)
 	return i, err
+}
+
+const workItemsForDesign = `-- name: WorkItemsForDesign :many
+SELECT id, repo_id, title, description, base, created_by, created_at, finding_id, case_id, depends_on, design_id, cancelled_at, cancelled_reason FROM work_items WHERE design_id = $1 ORDER BY created_at
+`
+
+// A design's tickets: the plan's tasks, which a revision of it reconciles (D148).
+func (q *Queries) WorkItemsForDesign(ctx context.Context, designID *uuid.UUID) ([]WorkItem, error) {
+	rows, err := q.db.Query(ctx, workItemsForDesign, designID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []WorkItem{}
+	for rows.Next() {
+		var i WorkItem
+		if err := rows.Scan(
+			&i.ID,
+			&i.RepoID,
+			&i.Title,
+			&i.Description,
+			&i.Base,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.FindingID,
+			&i.CaseID,
+			&i.DependsOn,
+			&i.DesignID,
+			&i.CancelledAt,
+			&i.CancelledReason,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const workItemsToRetry = `-- name: WorkItemsToRetry :many

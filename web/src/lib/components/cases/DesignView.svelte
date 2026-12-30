@@ -98,6 +98,27 @@
 		{/if}
 	</p>
 
+	{#if d.revises}
+		<p class="flex items-start gap-2 text-[13px] leading-5 text-muted-foreground">
+			<span
+				class="mt-0.5 shrink-0 rounded-full bg-agent-architect/10 px-2 py-0.5 text-xs font-semibold text-agent-architect"
+			>
+				revises the plan
+			</span>
+			<span class="min-w-0 leading-5">
+				This design replaces the case's plan, with what the work found since.
+				{#if d.status === 'approved' && d.reconcile}
+					Approving it cancelled {d.reconcile.cancelled}
+					{d.reconcile.cancelled === 1 ? 'old task' : 'old tasks'} and started {d.reconcile.started}
+					{d.reconcile.started === 1 ? ' new task' : ' new tasks'}; the old plan's merged work
+					stood.
+				{:else}
+					Approve it and the old plan's unfinished tasks are cancelled; its merged work stands.
+				{/if}
+			</span>
+		</p>
+	{/if}
+
 	{#if d.ask}<Ask text={d.ask} label="What was asked" />{/if}
 
 	{#if d.status === 'drafting'}
@@ -403,8 +424,11 @@
 					Say what should change. The Architect drafts a new version, and you decide again.
 				{:else if option === v.recommended}
 					Approving <span class="font-semibold text-foreground">{v.options[option]?.title}</span>
-					starts {v.tickets.length === 1 ? 'its task' : `its ${v.tickets.length} tasks`} in this case;
-					the Engineer takes each.
+					starts {v.tickets.length === 1 ? 'its task' : `its ${v.tickets.length} tasks`}
+					in this case; the Engineer takes each.
+					{#if d.revises}
+						The old plan's tasks that haven't shipped are cancelled first; its merged work stands.
+					{/if}
 				{:else}
 					The tasks are for the recommended option. The Architect plans
 					<span class="font-semibold text-foreground">{v.options[option]?.title}</span> instead, with
@@ -430,7 +454,9 @@
 				<Button variant="outline" disabled={busy} onclick={() => (revising = true)}>
 					Ask for changes
 				</Button>
-				<Button disabled={busy} onclick={approve}>Approve and start</Button>
+				<Button disabled={busy} onclick={approve}>
+					{d.revises ? 'Approve the revised design' : 'Approve and start'}
+				</Button>
 			{:else}
 				<Button variant="ghost" disabled={busy} onclick={() => (picked = v.recommended)}>
 					Back to the recommendation

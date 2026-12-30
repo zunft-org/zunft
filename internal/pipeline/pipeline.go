@@ -97,6 +97,9 @@ type Task struct {
 	Pulls []runs.PullRequest
 	// Dependencies is how many of its runs' requests for dependencies wait for a decision (D99).
 	Dependencies int
+	// Cancelled: a revision of the case's plan cancelled the task (D148). Its work is over: it
+	// is done, and holds the case up for nothing.
+	Cancelled bool
 	// DefaultBranch is its repository's.
 	DefaultBranch string
 	// AwaitsMerge: a change pushed as a branch, without a pull request, waits for its merge into
@@ -165,6 +168,10 @@ func (t Task) Standing() Standing {
 func (t Task) stand() Standing {
 	run := t.Run
 	switch {
+	case t.Cancelled:
+		// A revision of the case's plan cancelled it (D148): its work is over, nothing ships
+		// from it, and it holds no stage of the case up.
+		return Standing{StageDone, StateDone, "Cancelled by the revised plan"}
 	case run == nil:
 		return Standing{StageImplement, StatePending, "Not started"}
 	case t.Change != nil:

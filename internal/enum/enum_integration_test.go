@@ -31,6 +31,8 @@ var columns = map[string]string{
 	"FindingStatus":      "findings.status",
 	"FindingCheckStatus": "finding_checks.status",
 	"DependencyStatus":   "dependency_requests.status",
+	"CaseProposalStatus": "case_proposals.status",
+	"CaseProposalAction": "case_proposals.action",
 }
 
 // Each type's constants are exactly the values its column's CHECK constraint allows: a value
@@ -58,7 +60,9 @@ func TestConstantsMatchTheDatabase(t *testing.T) {
 			if err := rows.Scan(&def); err != nil {
 				t.Fatal(err)
 			}
-			if !strings.Contains(def, "("+col+" = ANY") {
+			// Postgres writes a one-value CHECK as `(col = 'v')`, a multi-value as
+			// `(col = ANY (ARRAY['a', 'b']))`.
+			if !strings.Contains(def, "("+col+" = ANY") && !strings.Contains(def, "("+col+" = ") {
 				continue
 			}
 			for _, m := range quoted.FindAllStringSubmatch(def, -1) {

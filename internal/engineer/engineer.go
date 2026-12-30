@@ -61,6 +61,9 @@ const (
 	Covered
 	// Taken: the Architect plans it, as a follow-up in the case.
 	Taken
+	// Proposed: nobody can plan it — the repository isn't known — so Zunft asks a person whether
+	// the case should stop, instead of leaving the need in the change's summary.
+	Proposed
 )
 
 // FollowUp is a change another repository needs so that a ticket's change works: said by the
@@ -69,6 +72,8 @@ const (
 type FollowUp struct {
 	// Ticket is the ticket it came up in.
 	Ticket dbq.WorkItem
+	// Run is the run that named the need and would file a proposal for it, if one is filed.
+	Run runs.Run
 	// Repo is the other repository, by name, as the Engineer wrote it.
 	Repo string
 	// Change is what must change there.
@@ -142,6 +147,10 @@ type WorkItem struct {
 	PullRequests []runs.PullRequest `json:"pullRequests"`
 	// Inputs are what people asked for on the task after it started, oldest first (D136).
 	Inputs []Input `json:"inputs"`
+	// CancelledAt and CancelledReason: a revision of the case's plan cancelled the task (D148).
+	// Its work is over, and it holds the case up for nothing.
+	CancelledAt     *time.Time `json:"cancelledAt,omitempty"`
+	CancelledReason string     `json:"cancelledReason,omitempty" doc:"Why a revised plan cancelled it"`
 }
 
 type WorkItemInput struct {
@@ -619,6 +628,7 @@ func (s *Service) workItemFrom(ctx context.Context, wi dbq.WorkItem) (WorkItem, 
 	out := WorkItem{
 		ID: wi.ID, CaseID: wi.CaseID, Repo: repo, Title: wi.Title, Description: wi.Description, Base: wi.Base, CreatedAt: wi.CreatedAt,
 		FindingID: wi.FindingID, Automatic: wi.FindingID != nil && wi.CreatedBy == nil,
+		CancelledAt: wi.CancelledAt, CancelledReason: wi.CancelledReason,
 	}
 	prior, err := s.q.RunsForWorkItem(ctx, &wi.ID)
 	if err != nil {
@@ -884,7 +894,7 @@ func (s *Service) SubmitResult(ctx context.Context, run runs.Run, in ResultInput
 			}
 			var left []string
 			for _, need := range in.Elsewhere {
-				f := FollowUp{Ticket: wi, Repo: strings.TrimSpace(need.Repo), Change: strings.TrimSpace(need.Change)}
+				f := FollowUp{Ticket: wi, Run: run, Repo: strings.TrimSpace(need.Repo), Change: strings.TrimSpace(need.Change)}
 				switch planned, err := s.followUp(ctx, tx, q, f); {
 				case err != nil:
 					return runs.Submitted{}, err
@@ -990,7 +1000,7 @@ func (s *Service) UploadChangeSet(ctx context.Context, run runs.Run, up Upload) 
 		// A ticket changes one repository (D112). What the run changed in another one isn't kept:
 		// the Architect plans what that repository needs, as if the Engineer had said so.
 		for _, name := range up.Elsewhere {
-			planned, err := s.followUp(ctx, tx, q, FollowUp{Ticket: wi, Repo: name,
+			planned, err := s.followUp(ctx, tx, q, FollowUp{Ticket: wi, Run: run, Repo: name,
 				Change: "The Engineer changed files in " + name + " while working on this task. That change wasn't kept, since a task changes one repository. Plan what " + name + " needs so that the task's change works."})
 			if err != nil {
 				return err
@@ -1001,6 +1011,8 @@ func (s *Service) UploadChangeSet(ctx context.Context, run runs.Run, up Upload) 
 				note += " The Architect plans what " + name + " needs."
 			case Covered:
 				note += " The case has work in " + name + " already."
+			case Proposed:
+				note += " The case proposes to stop, for a person to decide."
 			}
 			notes = append(notes, note)
 		}

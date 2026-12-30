@@ -6,6 +6,7 @@
 	import EngineerQuestionDetail from '#lib/components/EngineerQuestionDetail.svelte';
 	import DesignView from '#lib/components/cases/DesignView.svelte';
 	import HoldsDetail from '#lib/components/cases/HoldsDetail.svelte';
+	import ProposalDetail from '#lib/components/cases/ProposalDetail.svelte';
 	import PullDetail from '#lib/components/cases/PullDetail.svelte';
 	import OutboxDecision from '#lib/components/OutboxDecision.svelte';
 	import type { CaseGate, Finding } from '#lib/api/client.js';
@@ -62,6 +63,8 @@
 
 {#if gate.kind === 'holds'}
 	<HoldsDetail {caseId} />
+{:else if gate.kind === 'proposal'}
+	<ProposalDetail {caseId} gateId={gate.id} />
 {:else if gate.kind === 'pull'}
 	<PullDetail {gate} {caseId} />
 {:else if gate.kind === 'design' && design.data}

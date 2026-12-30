@@ -69,3 +69,7 @@ sql:
             go_type: { import: zunft/internal/enum, type: FindingCheckStatus }
           - column: dependency_requests.status
             go_type: { import: zunft/internal/enum, type: DependencyStatus }
+          - column: case_proposals.status
+            go_type: { import: zunft/internal/enum, type: CaseProposalStatus }
+          - column: case_proposals.action
+            go_type: { import: zunft/internal/enum, type: CaseProposalAction }

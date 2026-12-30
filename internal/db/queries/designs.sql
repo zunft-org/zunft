@@ -1,6 +1,6 @@
 -- name: InsertDesign :one
-INSERT INTO designs (case_id, repo_id, title, ask, finding_id, status, created_by, follow_up_of)
-VALUES (@case_id, @repo_id, @title, @ask, @finding_id, 'drafting', @created_by, @follow_up_of)
+INSERT INTO designs (case_id, repo_id, title, ask, finding_id, status, created_by, follow_up_of, revises)
+VALUES (@case_id, @repo_id, @title, @ask, @finding_id, 'drafting', @created_by, @follow_up_of, @revises)
 RETURNING *;
 
 -- name: CaseCoversRepo :one
@@ -23,6 +23,15 @@ SELECT * FROM designs WHERE case_id = @case_id ORDER BY created_at DESC, id;
 
 -- name: CountDesignsForCase :one
 SELECT count(*) FROM designs WHERE case_id = @case_id;
+
+-- name: CountCasePlans :one
+-- A case's designs that count toward how many it may have (maxCasePlans): its plan and the
+-- follow-ups, not the revisions of one of them (D148).
+SELECT count(*) FROM designs WHERE case_id = @case_id AND revises IS NULL;
+
+-- name: CaseHasApprovedPlan :one
+-- Whether the case is carrying out a plan: a design that was approved, whose tickets started.
+SELECT EXISTS (SELECT 1 FROM designs WHERE case_id = @case_id AND status = 'approved');
 
 -- name: SetDesignStatus :exec
 UPDATE designs SET status = @status WHERE id = @id;

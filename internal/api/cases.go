@@ -17,6 +17,17 @@ type CloseCaseBody struct {
 	}
 }
 
+type AcceptProposalBody struct {
+	IDPath
+}
+
+type RejectProposalBody struct {
+	IDPath
+	Body struct {
+		Note string `json:"note,omitempty" maxLength:"1000" doc:"Why the case goes on, told to its runs so nobody proposes the same again"`
+	}
+}
+
 type ResetCasesBody struct {
 	Body struct {
 		Confirm string `json:"confirm" doc:"The exact words to reset them, as the page shows"`
@@ -92,6 +103,32 @@ func registerCases(a huma.API, s *server) {
 			return nil, err
 		}
 		return out(s.cases.Close(ctx, u, in.ID, in.Body.Reason))
+	})
+	register(a, huma.Operation{
+		OperationID: "accept-case-proposal", Method: http.MethodPost, Path: "/api/case-proposals/{id}/accept",
+		Summary: "Agree with a run's proposal and close the case",
+		Description: "The case closes with the reason the proposing run gave; the proposal is marked accepted. " +
+			"Only a person decides — the case's runs never close it themselves.",
+		Tags: tags, Security: sessionOnly,
+	}, func(ctx context.Context, in *AcceptProposalBody) (*Out[cases.Case], error) {
+		u, err := requireUser(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return out(s.cases.DecideProposal(ctx, u, in.ID, true, ""))
+	})
+	register(a, huma.Operation{
+		OperationID: "reject-case-proposal", Method: http.MethodPost, Path: "/api/case-proposals/{id}/reject",
+		Summary: "Say no to a run's proposal and keep the case going",
+		Description: "The case stays open; the proposal is marked rejected and your note is told to the case's runs, so they stop proposing the same. " +
+			"Only a person decides — the case's runs never decide it themselves.",
+		Tags: tags, Security: sessionOnly,
+	}, func(ctx context.Context, in *RejectProposalBody) (*Out[cases.Case], error) {
+		u, err := requireUser(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return out(s.cases.DecideProposal(ctx, u, in.ID, false, in.Body.Note))
 	})
 	register(a, huma.Operation{
 		OperationID: "reset-open-cases", Method: http.MethodPost, Path: "/api/cases/reset-open",

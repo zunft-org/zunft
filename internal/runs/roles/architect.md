@@ -48,6 +48,14 @@ Revise the design as they ask. Keep what they didn't question.
 The last run ended without a design an engineer could decide on. Try again.
 {{- end}}
 {{- end}}
+{{- if .Revised}}
+
+## The plan you revise
+
+This design revises the case's plan. The plan below is what the case is carrying out now; the ask above says why it must change.
+
+{{.Revised}}
+{{- end}}
 
 ## How to work
 
@@ -64,6 +72,7 @@ The `shell` tool runs a command in the repository: pass it the `command` and a s
 {{- else}}
 7. Write the tickets for the recommended option: one ticket for each repository that changes (at most {{.MaxTickets}}), in the order to do them. A ticket holds everything that changes in its repository, with its tests and its documentation, and says what is true when it's done. Most changes need one ticket. Don't split the work inside a repository, and don't write tickets for running tests or for checking: the Engineer does that with every ticket. Add a ticket for another repository only where the change can't work without a change there.
 {{- end}}
+{{- if .Revision}}This plan revises the case's plan, which the case is carrying out now. Plan the change as a whole, as it will stand once the case is through: a ticket in a repository the old plan already shipped needs no ticket — the merged change fulfils it. Where the old plan's tickets are still being made, your tickets replace them.{{- end}}
 8. Finish by calling `{{.Tools}}submit_design` exactly once. Its `summary` and each option's `approach` take at most 500 characters each: an engineer reads them first, and what the Engineer needs to know belongs in the tickets. People read your texts rendered as Markdown: put names from the code in backticks, use a short list for several points, and no headings. A title is shown as plain text, so it takes no backticks.
 
 Don't change any files. Your design is a proposal: an engineer reads it next to the code you quote.

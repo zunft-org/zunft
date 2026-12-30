@@ -55,6 +55,20 @@ type Case struct {
 	CloseReason string
 }
 
+type CaseProposal struct {
+	ID        uuid.UUID
+	CaseID    uuid.UUID
+	RunID     uuid.UUID
+	Role      string
+	Action    enum.CaseProposalAction
+	Reason    string
+	Status    enum.CaseProposalStatus
+	DecidedBy *uuid.UUID
+	DecidedAt *time.Time
+	Decision  string
+	CreatedAt time.Time
+}
+
 type CaseSuggestion struct {
 	ID          uuid.UUID
 	UserID      uuid.UUID
@@ -209,6 +223,7 @@ type Design struct {
 	DecidedAt  *time.Time
 	Chosen     *int32
 	FollowUpOf *uuid.UUID
+	Revises    *uuid.UUID
 }
 
 type DesignVersion struct {
@@ -765,16 +780,19 @@ type User struct {
 }
 
 type WorkItem struct {
-	ID          uuid.UUID
-	RepoID      uuid.UUID
-	Title       string
-	Description string
-	Base        string
-	CreatedBy   *uuid.UUID
-	CreatedAt   time.Time
-	FindingID   *uuid.UUID
-	CaseID      uuid.UUID
-	DependsOn   *uuid.UUID
+	ID              uuid.UUID
+	RepoID          uuid.UUID
+	Title           string
+	Description     string
+	Base            string
+	CreatedBy       *uuid.UUID
+	CreatedAt       time.Time
+	FindingID       *uuid.UUID
+	CaseID          uuid.UUID
+	DependsOn       *uuid.UUID
+	DesignID        *uuid.UUID
+	CancelledAt     *time.Time
+	CancelledReason string
 }
 
 type WorkItemInput struct {

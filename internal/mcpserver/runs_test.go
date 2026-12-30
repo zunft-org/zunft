@@ -19,14 +19,17 @@ import (
 	"zunft/internal/agents"
 	"zunft/internal/architect"
 	"zunft/internal/audit"
+	"zunft/internal/cases"
 	"zunft/internal/compactor"
 	"zunft/internal/core"
 	"zunft/internal/engineer"
 	"zunft/internal/enum"
+	"zunft/internal/findings"
 	"zunft/internal/indexer"
 	"zunft/internal/mcpserver"
 	"zunft/internal/memory"
 	"zunft/internal/memory/memorytest"
+	"zunft/internal/outbox"
 	"zunft/internal/qa"
 	"zunft/internal/runs"
 	"zunft/internal/runs/runstest"
@@ -476,5 +479,69 @@ func TestProposeMemoryOverMCP(t *testing.T) {
 	}
 	if note, _ := noSources["note"].(string); !strings.Contains(note, "Proposed") {
 		t.Errorf("the note says the proposal waits, got %q", note)
+	}
+}
+
+// An Engineer run proposes to stop its case with propose_case: the run is not ended by it, and
+// the proposal is filed for a person to decide. A second proposal waits until the first is
+// decided.
+func TestProposeCaseOverMCP(t *testing.T) {
+	pool := testdb.New(t)
+	c := core.New(pool, slog.Default())
+	mem := memory.New(pool, time.Hour, time.Hour, 2, memory.DefaultMinScore, slog.Default()).WithModel(memorytest.New().Embed, memorytest.New().Extract)
+	svc := agents.New(pool, agents.Config{Runs: runs.Config{TokenBudget: 1000, AllowLocalRepos: true}, Engineer: engineer.Config{Timeout: time.Hour}}, noQueue{}, slog.Default())
+	lena, _ := c.LoginOIDC(t.Context(), core.OIDCIdentity{Subject: "lena", DisplayName: "Lena"})
+	dir := t.TempDir()
+	if out, err := exec.Command("git", "-C", dir, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	repo, _ := svc.Runs.AddRepo(t.Context(), lena, runs.RepoInput{Name: "demo", Remote: dir})
+	wi, _ := svc.Engineer.CreateWorkItem(t.Context(), lena, engineer.WorkItemInput{RepoID: repo.ID, Title: "x", Start: true})
+	_, token, err := svc.Runs.Start(t.Context(), wi.LatestRun.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cs := cases.New(pool, svc, outbox.New(pool, svc, noQueue{}, nil, slog.Default()), findings.New(pool), slog.Default())
+	srv := httptest.NewServer(mcpserver.RunHandler(svc, mem, nil, &mcpserver.Sources{Cases: cs}, "test", slog.Default()))
+	t.Cleanup(srv.Close)
+
+	s, err := connect(t, srv.URL, token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	// The tool is there, and proposing files the proposal without ending the run.
+	tools, err := s.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, tool := range tools.Tools {
+		if tool.Name == "propose_case" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("the Engineer's tools offer no propose_case")
+	}
+	out, isErr := call(t, s, "propose_case", map[string]any{
+		"action": "stop", "reason": "The gateway already rejects unsigned webhooks.",
+	})
+	if isErr {
+		t.Fatalf("propose_case failed: %v", out)
+	}
+	proposal, ok := out["proposal"].(map[string]any)
+	if !ok || proposal["status"] != "proposed" || proposal["role"] != "engineer" {
+		t.Errorf("the filed proposal: %v", out)
+	}
+	// The run is not ended: it can still submit its result.
+	if _, isErr := call(t, s, "submit_result", map[string]any{"summary": "No change needed."}); isErr {
+		t.Error("proposing must not end the run")
+	}
+	// A second open proposal to the same case is refused.
+	if _, isErr := call(t, s, "propose_case", map[string]any{"action": "stop", "reason": "Again."}); !isErr {
+		t.Error("a second open proposal must be refused")
 	}
 }

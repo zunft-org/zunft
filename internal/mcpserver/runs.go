@@ -125,6 +125,7 @@ func (s *runServer) server(version string, kind runs.Kind) *mcp.Server {
 		s.record(ctx, run, tool, in, out, err)
 		return nil
 	})
+	s.addProposalTool(srv)
 	if add, ok := s.resultTools()[kind]; ok {
 		add(srv)
 	}

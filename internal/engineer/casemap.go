@@ -66,6 +66,24 @@ func (s *Service) CaseBrief(ctx context.Context, run runs.Run) (string, error) {
 	} else {
 		b.WriteString(".")
 	}
+	// A proposal about the case that an engineer rejected — to stop it, or to change its plan
+	// (D148): the person keeps it going, with a note. The case's runs are told so they don't
+	// propose the same again (D146).
+	rejected, err := s.q.RejectedProposalsForCase(ctx, dbq.RejectedProposalsForCaseParams{CaseID: *caseID, Days: 90})
+	if err != nil {
+		return "", err
+	}
+	for _, r := range rejected {
+		note := strings.TrimSpace(r.Decision)
+		if note == "" {
+			note = "no note"
+		}
+		what := "proposal to stop the case"
+		if r.Action == enum.CaseProposalRescope {
+			what = "proposal to change the plan"
+		}
+		fmt.Fprintf(&b, "\n\nA person rejected a %s: %s. The case goes on.", what, note)
+	}
 	return strings.TrimSpace(b.String()), nil
 }
 

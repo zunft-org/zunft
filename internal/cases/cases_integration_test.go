@@ -1606,3 +1606,560 @@ func TestOneUnreadableCase(t *testing.T) {
 		t.Fatalf("the other case after settling: %s, %v", stored, err)
 	}
 }
+
+// A run proposes to stop its case: the proposal waits for a person, one per case. Rejecting
+// keeps the case going and is told to the case's runs; accepting closes the case with the
+// agent's reason, under the person's name.
+func TestProposalGate(t *testing.T) {
+	e := setup(t)
+	ctx := t.Context()
+	wi, err := e.runs.Engineer.CreateWorkItem(ctx, e.user, engineer.WorkItemInput{RepoID: e.repo.ID, Title: "Verify webhook signatures", Start: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, _, err := e.runs.Runs.Start(ctx, wi.LatestRun.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The proposing run belongs to no open case once its case is closed. Before that, it may.
+	if _, err := e.cases.Propose(ctx, run, cases.ProposeInput{Action: string(enum.CaseProposalStop), Reason: "The gateway already rejects unsigned webhooks."}); err != nil {
+		t.Fatalf("propose: %v", err)
+	}
+	if _, err := e.cases.Propose(ctx, run, cases.ProposeInput{Action: string(enum.CaseProposalStop), Reason: "Again."}); err == nil {
+		t.Fatal("a second open proposal to the same case must be refused")
+	}
+	c, err := e.cases.Get(ctx, wi.CaseID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Proposals) != 1 || c.Proposals[0].Status != enum.CaseProposalProposed || c.Proposals[0].Decision != "" {
+		t.Fatalf("the case's proposals: %+v", c.Proposals)
+	}
+	// The proposal is the case's decision: a gate in the case, blocking in Work.
+	if len(c.Gates) != 1 || c.Gates[0].Kind != "proposal" || c.State != "you" || !strings.Contains(c.Summary, "proposes to stop") {
+		t.Errorf("the proposal as a decision: gates %+v, state %s, summary %q", c.Gates, c.State, c.Summary)
+	}
+
+	// Nobody at work: the run ended without a change, and the proposal waits for a person.
+	if _, err := e.runs.Engineer.SubmitResult(ctx, run, engineer.ResultInput{Summary: "No change needed: the gateway already rejects these."}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.runs.Runs.Finish(ctx, run.ID, enum.RunSucceeded, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	// Rejecting keeps the case open, remembers the person's note, and its runs are told of it.
+	if _, err := e.cases.DecideProposal(ctx, e.user, c.Proposals[0].ID, false, "We still want the log line; keep the ticket."); err != nil {
+		t.Fatalf("reject: %v", err)
+	}
+	fresh, err := e.cases.Get(ctx, wi.CaseID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fresh.Status != enum.CaseOpen || len(fresh.Gates) != 0 {
+		t.Errorf("the rejected proposal: case %s, gates %+v", fresh.Status, fresh.Gates)
+	}
+	if p := fresh.Proposals[0]; p.Status != enum.CaseProposalRejected || p.DecidedAt == nil || p.DecidedBy == "" {
+		t.Errorf("the rejected proposal: %+v", p)
+	}
+	// The next run of the case reads that a person said no (the rejection flows through the
+	// CaseBrief the same runs get: proposing the same again is told to be futile).
+	again, err := e.runs.Engineer.CreateWorkItem(ctx, e.user, engineer.WorkItemInput{RepoID: e.other.ID, Title: "Log rejected webhook signatures", Case: &wi.CaseID, Start: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	brief, err := e.runs.Runs.Briefing(ctx, *again.LatestRun)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(brief.Prompt, "A person rejected a proposal to stop the case: We still want the log line; keep the ticket.") {
+		t.Errorf("the next run's briefing doesn't tell of the rejection:\n%s", brief.Prompt)
+	}
+
+	// A new proposal is allowed once the first was decided. Accepting it closes the case with
+	// the agent's reason, under the deciding person's name.
+	second, err := e.cases.Propose(ctx, *again.LatestRun, cases.ProposeInput{Action: string(enum.CaseProposalStop), Reason: "The gateway handles it all now."})
+	if err != nil {
+		t.Fatalf("propose again: %v", err)
+	}
+	closed, err := e.cases.DecideProposal(ctx, e.user, second.ID, true, "")
+	if err != nil {
+		t.Fatalf("accept: %v", err)
+	}
+	if closed.Status != enum.CaseClosed || closed.CloseReason != "The gateway handles it all now." || closed.ClosedBy != "Lena Hoffmann" {
+		t.Errorf("the accepted proposal: %s, %q, %q", closed.Status, closed.CloseReason, closed.ClosedBy)
+	}
+	// The case's page says what happened, one line each.
+	d, err := e.cases.Detail(ctx, wi.CaseID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sawPropose, sawAgree bool
+	for _, ev := range d.Timeline {
+		sawPropose = sawPropose || (ev.Text == "proposed to stop the case" && ev.Who == "Engineer")
+		sawAgree = sawAgree || (ev.Text == "agreed: the case closes" && ev.Who == "Lena Hoffmann")
+	}
+	if !sawPropose || !sawAgree {
+		t.Errorf("the timeline misses the proposal or the decision: %+v", d.Timeline)
+	}
+	// Nobody proposes to a closed case: the run of the closed case still can't.
+	if _, err := e.cases.Propose(ctx, *again.LatestRun, cases.ProposeInput{Action: string(enum.CaseProposalStop), Reason: "Too late."}); err == nil {
+		t.Fatal("proposing to a closed case must be refused")
+	}
+}
+
+// A change that needs a repository Zunft doesn't know becomes a proposal to stop the case
+// (D112, D147): there is nothing more to plan, so a person decides whether the case goes on at
+// all. The need is not left in the change's summary.
+func TestUnknownElsewhereBecomesAProposal(t *testing.T) {
+	e := setup(t)
+	ctx := t.Context()
+	wi, err := e.runs.Engineer.CreateWorkItem(ctx, e.user, engineer.WorkItemInput{RepoID: e.repo.ID, Title: "Verify webhook signatures", Start: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, _, err := e.runs.Runs.Start(ctx, wi.LatestRun.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs, err := e.runs.Engineer.SubmitResult(ctx, run, engineer.ResultInput{
+		Summary:   "Verified the signatures.",
+		Elsewhere: []engineer.Need{{Repo: "nowhere", Change: "Tell the people who run it."}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The unknown repo is not in the change's summary; the case asks instead.
+	if strings.Contains(cs.Summary, "nowhere") {
+		t.Errorf("the unknown need must not stay in the summary:\n%s", cs.Summary)
+	}
+	c, err := e.cases.Get(ctx, wi.CaseID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Gates) != 1 || c.Gates[0].Kind != "proposal" || c.State != "you" {
+		t.Fatalf("the unknown need as a proposal: gates %+v, state %s", c.Gates, c.State)
+	}
+	p := c.Proposals[0]
+	if p.Status != enum.CaseProposalProposed || p.Role != "engineer" || !strings.Contains(p.Reason, "nowhere") || !strings.Contains(p.Reason, "Tell the people who run it.") {
+		t.Errorf("the proposal carries the need: %+v", p)
+	}
+}
+
+// A need in a repository the case's executed plan doesn't cover becomes a proposal to change the
+// plan (D148), not a plan made on the side: the plan itself is wrong, and revising it cancels
+// started work, so a person decides. Rejecting is remembered like any proposal; accepting asks
+// the Architect for a revision — a design of its own that names the plan it replaces.
+func TestRescopeProposalAndRevision(t *testing.T) {
+	e := setup(t)
+	ctx := t.Context()
+	// The Architect's run reads the repository the plan's ticket needs in (D112).
+	e.runs.Runs.WithReads(func(_ context.Context, repo uuid.UUID, _ string) ([]runs.ReadRepo, error) {
+		if repo != e.repo.ID {
+			return nil, nil
+		}
+		return []runs.ReadRepo{{ID: e.other.ID, Name: e.other.Name, Relation: "deploys it"}}, nil
+	})
+	d, err := e.runs.Architect.CreateDesign(ctx, e.user, architect.DesignCreate{RepoID: e.repo.ID, Title: "Verify webhook signatures"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, _, err := e.runs.Runs.Start(ctx, d.LatestRun.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.runs.Architect.SubmitDesign(ctx, run, architect.DesignInput{
+		Summary: "Verify where they arrive.", Recommended: 0,
+		Options: []architect.DesignOption{{Title: "In the handler", Approach: "Check first.", Evidence: []architect.DesignEvidence{{Repo: "billing-api", Path: "h.go", Line: 1, Quote: "func Receive("}}}},
+		Tickets: []architect.DesignTicket{{Title: "Verify signatures", Repo: "billing-api", Description: "Check it.", Done: []string{"401 for unsigned"}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.runs.Runs.Finish(ctx, run.ID, enum.RunSucceeded, ""); err != nil {
+		t.Fatal(err)
+	}
+	tc, err := e.runs.Architect.DesignRunEnded(ctx, run)
+	if err != nil || tc == nil {
+		t.Fatal(err)
+	}
+	if err := e.runs.Architect.ProposeDesign(ctx, tc.Version.ID, tc.Version.Options); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.runs.Architect.ApproveDesign(ctx, e.user, d.ID, 0); err != nil {
+		t.Fatal(err)
+	}
+	// The plan is carried out: one ticket, in the design's repository.
+	c := e.only(t)
+	if len(c.Tickets) != 1 {
+		t.Fatalf("the approved plan's tickets: %+v", c.Tickets)
+	}
+	// The ticket's change needs a second repository the plan doesn't cover.
+	erun, _, err := e.runs.Runs.Start(ctx, c.Tickets[0].LatestRun.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.runs.Engineer.SubmitResult(ctx, erun, engineer.ResultInput{
+		Summary:   "Verified the signatures.",
+		Elsewhere: []engineer.Need{{Repo: e.other.Name, Change: "Its sweep overwrites the route afterwards."}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	c = e.only(t)
+	if len(c.Gates) != 1 || c.Gates[0].Kind != "proposal" || c.State != "you" {
+		t.Fatalf("the rescope as a proposal: gates %+v, state %s", c.Gates, c.State)
+	}
+	p := c.Proposals[0]
+	if p.Status != enum.CaseProposalProposed || p.Action != enum.CaseProposalRescope || p.Role != "engineer" ||
+		!strings.Contains(p.Reason, e.other.Name) || !strings.Contains(p.Reason, "Its sweep overwrites the route afterwards.") {
+		t.Errorf("the proposal carries the need: %+v", p)
+	}
+	if !strings.Contains(c.Summary, "change the plan") {
+		t.Errorf("the case's summary doesn't say the plan is proposed to change: %q", c.Summary)
+	}
+
+	// Rejecting is remembered: the case's next run is told, so nobody proposes the same again.
+	if _, err := e.cases.DecideProposal(ctx, e.user, p.ID, false, "Systematic refresh is fine; keep the ticket."); err != nil {
+		t.Fatal(err)
+	}
+	fresh, err := e.cases.Get(ctx, c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fresh.Status != enum.CaseOpen || len(fresh.Gates) != 0 || fresh.Proposals[0].Status != enum.CaseProposalRejected {
+		t.Errorf("after the reject: %s, gates %+v, proposals %+v", fresh.Status, fresh.Gates, fresh.Proposals)
+	}
+	again, err := e.runs.Engineer.CreateWorkItem(ctx, e.user, engineer.WorkItemInput{RepoID: e.other.ID, Title: "Hold the sweep's routes", Case: &c.ID, Start: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	brief, err := e.runs.Runs.Briefing(ctx, *again.LatestRun)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(brief.Prompt, "A person rejected a proposal to change the plan: Systematic refresh is fine; keep the ticket.") {
+		t.Errorf("the next run's briefing doesn't tell of the rejection:\n%s", brief.Prompt)
+	}
+
+	// A new proposal may be filed once the first was decided. Accepting one to change the plan
+	// starts the Architect on a revision of the plan it names: the case stays open.
+	second, err := e.cases.Propose(ctx, *again.LatestRun, cases.ProposeInput{Action: string(enum.CaseProposalRescope), Reason: "The sweep would overwrite the signature checks every five minutes."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := e.cases.DecideProposal(ctx, e.user, second.ID, true, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Status != enum.CaseOpen {
+		t.Fatalf("accepting a rescope must not close the case: %s", after.Status)
+	}
+	decided := false
+	for _, q := range after.Proposals {
+		if q.ID == second.ID && q.Status == enum.CaseProposalAccepted {
+			decided = true
+		}
+	}
+	if !decided {
+		t.Errorf("the accepted proposal: %+v", after.Proposals)
+	}
+	if after.Design == nil || after.Design.Revises == nil || *after.Design.Revises != d.ID {
+		t.Fatalf("the revision's design doesn't name the plan it revises: %+v", after.Design)
+	}
+	// The revision's run reads the plan it replaces.
+	revRun, _, err := e.runs.Runs.Start(ctx, after.Design.LatestRun.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	brief, err = e.runs.Runs.Briefing(ctx, revRun)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(brief.Prompt, "The plan you revise") || !strings.Contains(brief.Prompt, "Verify where they arrive.") {
+		t.Errorf("the revision's run isn't told the plan it revises:\n%s", brief.Prompt)
+	}
+	// The revision waits as its own design gate: "Approve the revised design" (D148).
+	if _, err := e.runs.Architect.SubmitDesign(ctx, revRun, architect.DesignInput{
+		Summary: "Verify where they arrive, and hold the sweep's routes.", Recommended: 0,
+		Options: []architect.DesignOption{{Title: "Hold the routes", Approach: "Keep entries Zunft didn't write.", Evidence: []architect.DesignEvidence{{Repo: e.other.Name, Path: "sync.go", Line: 2, Quote: "route ="}}}},
+		Tickets: []architect.DesignTicket{
+			{Title: "Verify signatures", Repo: "billing-api", Description: "Check it.", Done: []string{"401 for unsigned"}},
+			{Title: "Hold the sweep's routes", Repo: e.other.Name, Description: "Keep entries it didn't write.", Done: []string{"routes stay"}},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.runs.Runs.Finish(ctx, revRun.ID, enum.RunSucceeded, ""); err != nil {
+		t.Fatal(err)
+	}
+	tc, err = e.runs.Architect.DesignRunEnded(ctx, revRun)
+	if err != nil || tc == nil {
+		t.Fatal(err)
+	}
+	if err := e.runs.Architect.ProposeDesign(ctx, tc.Version.ID, tc.Version.Options); err != nil {
+		t.Fatal(err)
+	}
+	c = e.only(t)
+	if len(c.Gates) != 1 || c.Gates[0].Kind != "design" || c.Gates[0].ID != after.Design.ID || c.Gates[0].Title != "Approve the revised design" {
+		t.Fatalf("the revision as a decision: %+v", c.Gates)
+	}
+}
+
+// Approving a revision of the case's plan reconciles the case with it (D148): the old plan's
+// tickets that haven't shipped are cancelled — their runs stop, their dependency requests end,
+// their change goes no further, and the pushes that wait for an ack, or failed, are taken back —
+// and the tickets that build on one that is cancelled are cancelled too. A ticket whose change
+// merged stands: its repository's work shipped, and the new plan starts no ticket there. The
+// revision's other tickets start at once.
+func TestReconcileOnRevisedPlanApproval(t *testing.T) {
+	e := setup(t)
+	ctx := t.Context()
+	// The plans cover the first two repositories. The third is where the case's work discovers a
+	// need the plan doesn't cover; it stays without a task until the revision plans it.
+	thirdDir := t.TempDir()
+	if out, err := exec.Command("git", "-C", thirdDir, "init", "-q", "-b", "main").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	third, err := e.runs.Runs.AddRepo(ctx, e.user, runs.RepoInput{Name: "pske-netbox-bridge", Remote: thirdDir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.runs.Runs.WithReads(func(_ context.Context, repo uuid.UUID, _ string) ([]runs.ReadRepo, error) {
+		if repo != e.repo.ID {
+			return nil, nil
+		}
+		return []runs.ReadRepo{{ID: e.other.ID, Name: e.other.Name, Relation: "syncs it"}, {ID: third.ID, Name: third.Name, Relation: "also syncs it"}}, nil
+	})
+	d, err := e.runs.Architect.CreateDesign(ctx, e.user, architect.DesignCreate{RepoID: e.repo.ID, Title: "Verify webhook signatures"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, _, err := e.runs.Runs.Start(ctx, d.LatestRun.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.runs.Architect.SubmitDesign(ctx, run, architect.DesignInput{
+		Summary: "Verify where they arrive, and stop the sweep from rewriting routes.", Recommended: 0,
+		Options: []architect.DesignOption{{Title: "Verify and hold", Approach: "Check first, hold the routes.", Evidence: []architect.DesignEvidence{{Repo: "billing-api", Path: "h.go", Line: 1, Quote: "func Receive("}}}},
+		Tickets: []architect.DesignTicket{
+			{Title: "Verify signatures", Repo: "billing-api", Description: "Check it.", Done: []string{"401 for unsigned"}},
+			{Title: "Strict routes", Repo: e.other.Name, Description: "Keep the routes it didn't write.", Done: []string{"routes stay"}},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.runs.Runs.Finish(ctx, run.ID, enum.RunSucceeded, ""); err != nil {
+		t.Fatal(err)
+	}
+	tc, err := e.runs.Architect.DesignRunEnded(ctx, run)
+	if err != nil || tc == nil {
+		t.Fatal(err)
+	}
+	if err := e.runs.Architect.ProposeDesign(ctx, tc.Version.ID, tc.Version.Options); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.runs.Architect.ApproveDesign(ctx, e.user, d.ID, 0); err != nil {
+		t.Fatal(err)
+	}
+	c := e.only(t)
+	if len(c.Tickets) != 2 {
+		t.Fatalf("the approved plan's tickets: %+v", c.Tickets)
+	}
+	var t1, t2 cases.CaseTicket
+	for _, tk := range c.Tickets {
+		if tk.Repo.ID == e.repo.ID {
+			t1 = tk
+		} else {
+			t2 = tk
+		}
+	}
+	// The first ticket's change ships: it is pushed and merged on the default branch.
+	sha := strings.Repeat("ab", 20)
+	e.pushed(t, t1.WorkItem, sha)
+	if n, err := e.runs.Engineer.SeeMerges(ctx, e.repo.ID, func(context.Context, engineer.Landing) bool { return true }); err != nil || n != 1 {
+		t.Fatalf("the first ticket's merge: %d, %v", n, err)
+	}
+	// The second ticket's change waits for an ack of its push.
+	run2, _, err := e.runs.Runs.Start(ctx, t2.LatestRun.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.runs.Engineer.SubmitResult(ctx, run2, engineer.ResultInput{Summary: "Strict routes."}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.runs.Engineer.UploadChangeSet(ctx, run2, engineer.Upload{Branch: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.runs.Runs.Finish(ctx, run2.ID, enum.RunSucceeded, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pool.Exec(ctx, `UPDATE change_sets SET status = 'ready', branch = 'zunft/fix', bundle_size = 10 WHERE work_item_id = $1`, t2.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pool.Exec(ctx, `INSERT INTO outbox_items (kind, status, title, target, change_set_id, work_item_id)
+		VALUES ('push_change_set', 'pending', 'Push the change', 'platform-gitops', (SELECT id FROM change_sets WHERE work_item_id = $1), $1)`, t2.ID); err != nil {
+		t.Fatal(err)
+	}
+	// A ticket that builds on the second one: its change is under the same plan.
+	child, err := e.runs.Engineer.CreateWorkItem(ctx, e.user, engineer.WorkItemInput{RepoID: e.other.ID, Title: "Guard the route list", Case: &c.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pool.Exec(ctx, `UPDATE work_items SET depends_on = $1 WHERE id = $2`, t2.ID, child.ID); err != nil {
+		t.Fatal(err)
+	}
+	// The case finds a need in the third repository: its plan doesn't cover it, so the plan
+	// itself must change, and a person asks the Architect for a revision (D148).
+	need, err := e.runs.Engineer.CreateWorkItem(ctx, e.user, engineer.WorkItemInput{RepoID: e.repo.ID, Title: "Mount the webhook secret", Case: &c.ID, Start: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	needRun, _, err := e.runs.Runs.Start(ctx, need.LatestRun.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.runs.Engineer.SubmitResult(ctx, needRun, engineer.ResultInput{
+		Summary:   "Mounted.",
+		Elsewhere: []engineer.Need{{Repo: third.Name, Change: "Its sweep replaces the whole route list."}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	c = e.only(t)
+	if len(c.Gates) != 2 {
+		t.Fatalf("waiting for the ack and the proposal: %+v", c.Gates)
+	}
+	var rescope cases.Proposal
+	for _, g := range c.Gates {
+		if g.Kind == "proposal" {
+			for _, p := range c.Proposals {
+				if p.ID == g.ID {
+					rescope = p
+				}
+			}
+		}
+	}
+	if rescope.Action != enum.CaseProposalRescope || !strings.Contains(rescope.Reason, third.Name) {
+		t.Fatalf("the rescope proposal: %+v", rescope)
+	}
+	if after, err := e.cases.DecideProposal(ctx, e.user, rescope.ID, true, ""); err != nil {
+		t.Fatal(err)
+	} else if after.Design == nil || after.Design.Revises == nil || *after.Design.Revises != d.ID {
+		t.Fatalf("the revision doesn't name the plan: %+v", after.Design)
+	} else {
+		c = after
+	}
+	// The Architect drafts the revision: a ticket for each repository the plan now takes, the
+	// old plan's first repository among them.
+	revRun, _, err := e.runs.Runs.Start(ctx, c.Design.LatestRun.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.runs.Architect.SubmitDesign(ctx, revRun, architect.DesignInput{
+		Summary: "Verify, hold the routes, keep the external sync in step.", Recommended: 0,
+		Options: []architect.DesignOption{{Title: "Hold and keep", Approach: "As before, and guard the sync.", Evidence: []architect.DesignEvidence{{Repo: "billing-api", Path: "h.go", Line: 1, Quote: "func Receive("}}}},
+		Tickets: []architect.DesignTicket{
+			{Title: "Verify signatures", Repo: "billing-api", Description: "Check it.", Done: []string{"401 for unsigned"}},
+			{Title: "Strict routes, firmly", Repo: e.other.Name, Description: "Keep the routes it didn't write.", Done: []string{"routes stay"}},
+			{Title: "Keep external routes in step", Repo: third.Name, Description: "Guard the sync.", Done: []string{"no overwrite"}},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.runs.Runs.Finish(ctx, revRun.ID, enum.RunSucceeded, ""); err != nil {
+		t.Fatal(err)
+	}
+	tc, err = e.runs.Architect.DesignRunEnded(ctx, revRun)
+	if err != nil || tc == nil {
+		t.Fatal(err)
+	}
+	if err := e.runs.Architect.ProposeDesign(ctx, tc.Version.ID, tc.Version.Options); err != nil {
+		t.Fatal(err)
+	}
+	c = e.only(t)
+	revGate := false
+	for _, g := range c.Gates {
+		if g.Kind == "design" && g.ID == c.Design.ID && g.Title == "Approve the revised design" {
+			revGate = true
+		}
+	}
+	if !revGate {
+		t.Fatalf("the revision as a decision: %+v", c.Gates)
+	}
+	// Approving it reconciles the case with the revision.
+	if _, err := e.runs.Architect.ApproveDesign(ctx, e.user, c.Design.ID, 0); err != nil {
+		t.Fatal(err)
+	}
+	c = e.only(t)
+	if len(c.Gates) != 0 {
+		t.Fatalf("after the reconcile, nothing waits for a person: %+v", c.Gates)
+	}
+	// The shipped ticket stands; the others are cancelled, and the revision's started.
+	var shipped, cancelled, subtree, started1, started2 bool
+	var cancelledReason string
+	var started int
+	for _, tk := range c.Tickets {
+		switch {
+		case tk.Repo.ID == e.repo.ID && tk.Title == "Verify signatures":
+			shipped = tk.ChangeSet != nil && tk.ChangeSet.MergedAt != nil
+		case tk.ID == t2.ID:
+			cancelled = tk.CancelledAt != nil
+			cancelledReason = tk.CancelledReason
+		case tk.ID == child.ID:
+			subtree = tk.CancelledAt != nil
+		case tk.Title == "Strict routes, firmly":
+			started1 = tk.LatestRun != nil || tk.Status != "Not started"
+			started++
+		case tk.Title == "Keep external routes in step":
+			started2 = tk.LatestRun != nil || tk.Status != "Not started"
+			started++
+		}
+	}
+	if !shipped {
+		t.Error("the merged ticket must stand: its repository's work shipped")
+	}
+	if !cancelled || !strings.Contains(cancelledReason, "revised plan") {
+		t.Errorf("the unfinished ticket isn't cancelled: %t, %q", cancelled, cancelledReason)
+	}
+	if !subtree {
+		t.Error("the ticket under a cancelled one must be cancelled too")
+	}
+	if !started1 || !started2 {
+		t.Errorf("the revision's tickets must start (1=%t, 2=%t): %+v", started1, started2, c.Tickets)
+	}
+	// Its push was taken back: nothing reached GitHub, and its change goes no further.
+	var pstatus, reason string
+	if err := e.pool.QueryRow(ctx, `SELECT status, reason FROM outbox_items WHERE work_item_id = $1 AND kind = 'push_change_set'`, t2.ID).Scan(&pstatus, &reason); err != nil {
+		t.Fatal(err)
+	}
+	if pstatus != "withdrawn" || reason != "cancelled by the revised plan" {
+		t.Errorf("the unacked push: %s, %q", pstatus, reason)
+	}
+	var csStatus string
+	if err := e.pool.QueryRow(ctx, `SELECT status FROM change_sets WHERE work_item_id = $1`, t2.ID).Scan(&csStatus); err != nil {
+		t.Fatal(err)
+	}
+	if csStatus != "continued" {
+		t.Errorf("the cancelled change: %s", csStatus)
+	}
+	// The revision's plan reports the reconcile, and the timeline says it.
+	rev, err := e.runs.Architect.Design(ctx, c.Design.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rev.Reconcile == nil || rev.Reconcile.Cancelled != 1 || rev.Reconcile.Started != started {
+		t.Errorf("the revision's reconcile: %+v", rev.Reconcile)
+	}
+	det, err := e.cases.Detail(ctx, c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sawApprove, sawWithdraw, sawChangePlan bool
+	for _, ev := range det.Timeline {
+		sawApprove = sawApprove || (ev.Text == "approved the revised design; 1 task cancelled from the old plan, and 2 tasks started" && ev.Who == "Lena Hoffmann")
+		sawWithdraw = sawWithdraw || (ev.Text == "took back the push to platform-gitops" && ev.Detail == "cancelled by the revised plan")
+		sawChangePlan = sawChangePlan || (ev.Text == "proposed to change the plan" && ev.Who == "Engineer")
+	}
+	if !sawApprove || !sawWithdraw || !sawChangePlan {
+		t.Errorf("the timeline misses the reconcile: approve=%t withdraw=%t propose=%t\n%+v", sawApprove, sawWithdraw, sawChangePlan, det.Timeline)
+	}
+}

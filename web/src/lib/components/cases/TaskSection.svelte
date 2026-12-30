@@ -97,6 +97,14 @@
 		<span class="max-w-52 truncate font-mono text-xs text-muted-foreground" title={t.repo.name}>
 			{t.repo.name}
 		</span>
+		{#if t.cancelledAt}
+			<span
+				class="rounded-full bg-muted px-2 py-0.5 text-xs font-semibold text-muted-foreground"
+				title={t.cancelledReason || 'Cancelled by the revised plan'}
+			>
+				cancelled
+			</span>
+		{/if}
 		{#if files.length}
 			<span class="inline-flex gap-1.5 font-mono text-xs">
 				<span class="text-success">+{added}</span>

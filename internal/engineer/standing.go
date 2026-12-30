@@ -21,6 +21,7 @@ import (
 // and the decisions that wait for people are added by those that know them.
 func (wi WorkItem) Task() pipeline.Task {
 	t := taskOf(wi.ID, wi.LatestRun, wi.ChangeSet, wi.PullRequests)
+	t.Cancelled = wi.CancelledAt != nil
 	t.DefaultBranch = wi.Repo.DefaultBranch
 	// Who sent the task back, for a run on a person's input: words only, as the checks and QA's
 	// run are.
@@ -84,7 +85,9 @@ func (s *Service) CaseTasks(ctx context.Context, q *dbq.Queries, caseID uuid.UUI
 		for i, p := range prs {
 			pulls[i] = runs.PullRequestFrom(p)
 		}
-		out = append(out, taskOf(wi.ID, run, latest, pulls))
+		task := taskOf(wi.ID, run, latest, pulls)
+		task.Cancelled = wi.CancelledAt != nil
+		out = append(out, task)
 	}
 	return out, nil
 }
