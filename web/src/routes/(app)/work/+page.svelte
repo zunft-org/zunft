@@ -125,38 +125,60 @@
 		void to({ repo: null });
 	}
 
-	// What waits for a person: a case's gate, or a dependency request no open case lists. First
-	// what an agent can't go on without, longest wait first; then finished work that waits to
-	// leave, the gravest finding first; then what belongs to no case.
-	type GatePick = { kind: 'gate'; c: Case; gate: CaseGate; facts: GateFacts };
+	// What waits for a person: a case, one row no matter how many of its gates wait, or a
+	// dependency request no open case lists. First what an agent can't go on without, longest
+	// wait first; then finished work that waits to leave, the gravest finding first; then what
+	// belongs to no case. The columns of a case's row speak of the gate it leads with; its other
+	// gates are named in the sub-line and decided one by one in the detail.
+	type CasePick = { kind: 'case'; c: Case; gates: CaseGate[]; facts: GateFacts };
 	type DependencyPick = { kind: 'dependencies'; request: DependencyRequest };
-	type Pick = GatePick | DependencyPick;
-	const pickId = (p: Pick) => (p.kind === 'gate' ? p.gate.id : p.request.id);
+	type Pick = CasePick | DependencyPick;
+	const pickId = (p: Pick) => (p.kind === 'case' ? p.c.id : p.request.id);
 
-	const allGates = $derived<GatePick[]>(
-		open.flatMap((c) =>
-			c.gates.map((gate) => ({ kind: 'gate' as const, c, gate, facts: gateFacts(c, gate) }))
-		)
+	// A case's gates oldest first, so the row's lead gate and the detail's order are the same.
+	// The lead is the oldest gate an agent can't go on without; finished work leads only where
+	// nothing blocks.
+	const gatesOf = (c: Case) => [...c.gates].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+	const leadGate = (gates: CaseGate[]) => gates.find((g) => blocksAgent(g)) ?? gates[0];
+
+	const allCases = $derived<CasePick[]>(
+		open
+			.filter((c) => c.gates.length)
+			.map((c) => {
+				const gates = gatesOf(c);
+				return { kind: 'case' as const, c, gates, facts: gateFacts(c, leadGate(gates)) };
+			})
 	);
 	const rank = { high: 0, medium: 1, low: 2 } as const;
-	const byWait = (a: GatePick, b: GatePick) => a.gate.createdAt.localeCompare(b.gate.createdAt);
-	const gates = $derived(
-		allGates.filter(
+	const byWait = (a: CasePick, b: CasePick) =>
+		leadGate(a.gates).createdAt.localeCompare(leadGate(b.gates).createdAt);
+	const waits = $derived(
+		allCases.filter(
 			(p) =>
 				inRepos(p.c.repos) &&
-				kindOn(p.gate.kind) &&
-				qAll(p.c.title, p.c.summary, gateLabels[p.gate.kind], ...p.c.repos)
+				(!anyKind || p.gates.some((g) => kinds[g.kind])) &&
+				qAll(p.c.title, p.c.summary, ...p.gates.map((g) => gateLabels[g.kind]), ...p.c.repos)
 		)
 	);
-	const blocking = $derived(gates.filter((p) => blocksAgent(p.gate)).sort(byWait));
+	const blocking = $derived(waits.filter((p) => p.gates.some((g) => blocksAgent(g))).sort(byWait));
 	const ready = $derived(
-		gates
-			.filter((p) => !blocksAgent(p.gate))
+		waits
+			.filter((p) => !p.gates.some((g) => blocksAgent(g)))
 			.sort(
 				(a, b) =>
 					rank[a.facts.severity ?? 'medium'] - rank[b.facts.severity ?? 'medium'] || byWait(a, b)
 			)
 	);
+	// A row's sub-line: what the case leads with, then its other gates — "and N more" where they
+	// ask the same thing, the other kinds named where they don't.
+	function waitSummary(p: CasePick): string {
+		const [lead, ...rest] = p.gates;
+		if (!rest.length) return gateLabels[lead.kind];
+		if (rest.every((g) => g.kind === lead.kind))
+			return `${gateLabels[lead.kind]}, and ${rest.length} more`;
+		const others = [...new Set(rest.map((g) => gateLabels[g.kind]))];
+		return `${gateLabels[lead.kind]}, and ${others.join(', and ')}`;
+	}
 	// Dependency requests that no open case lists (D125): the server says for each one that waits
 	// whether a case does, so each is in one place here. Their runs belong to no case (the
 	// Indexer's, an audit), or their case ended; no agent waits for the decision. One matches
@@ -219,7 +241,7 @@
 		{
 			id: 'needs',
 			label: 'Needs you',
-			count: allGates.length + looseDependenciesAll.length,
+			count: allCases.length + looseDependenciesAll.length,
 			tone: 'attention'
 		},
 		{ id: 'stuck', label: 'Stuck', count: allStuck.length, tone: 'bad' },
@@ -249,6 +271,7 @@
 	});
 	function select(id: string) {
 		picked = id;
+		gateAt = 0;
 		to({ item: id });
 	}
 	function selectFinding(id: string) {
@@ -272,14 +295,26 @@
 		flat.find((p) => pickId(p) === picked) ?? flat[Math.min(lastIndex, flat.length - 1)] ?? null
 	);
 	const currentId = $derived(current ? pickId(current) : null);
-	// The decisions whose detail actually binds A and R (OutboxDetail's ack and fix, a review to
-	// post, a dependency request): the hints say only what the keys do.
-	const keysHelp = $derived(
-		!!current &&
-			(current.kind === 'dependencies' ||
-				(current.kind === 'gate' &&
-					['ack', 'fix', 'post', 'dependencies'].includes(current.gate.kind)))
+	// Of a case's gates, the one the detail shows and the keys act on. The pills above the gate
+	// switch it; a new or smaller case starts at its first gate. The decisions whose detail binds
+	// A and R (OutboxDetail's ack and fix, a review to post, a dependency request): the hints say
+	// only what the keys do.
+	let gateAt = $state(0);
+	const shownAt = $derived(
+		current?.kind === 'case' ? Math.min(gateAt, current.gates.length - 1) : 0
 	);
+	const shownGate = $derived(current?.kind === 'case' ? current.gates[shownAt] : null);
+	const keysHelp = $derived(
+		current?.kind === 'dependencies' ||
+			(!!shownGate && ['ack', 'fix', 'post', 'dependencies'].includes(shownGate.kind))
+	);
+	let gateCase: string | null = null;
+	$effect(() => {
+		const c = current?.kind === 'case' ? current : null;
+		if (c && c.c.id !== gateCase) gateAt = 0;
+		gateCase = c ? c.c.id : null;
+		if (c) gateAt = Math.min(gateAt, c.gates.length - 1);
+	});
 	$effect(() => {
 		const i = flat.findIndex((p) => pickId(p) === picked);
 		if (i >= 0) lastIndex = i;
@@ -292,16 +327,17 @@
 	// The question an Engineer asked, for its line in the queue.
 	const questions = createQuery(() => ({
 		...engineerQuestionsQuery(),
-		enabled: blocking.some((p) => p.gate.kind === 'question')
+		enabled: blocking.some((p) => p.gates.some((g) => g.kind === 'question'))
 	}));
-	function needsText(p: GatePick): string {
-		switch (p.gate.kind) {
+	function needsText(p: CasePick): string {
+		const g = leadGate(p.gates);
+		switch (g.kind) {
 			case 'design': {
 				const options = p.c.design?.versions.at(-1)?.options.length ?? 0;
 				return options ? `${options} ${options === 1 ? 'option' : 'options'} to choose from` : '';
 			}
 			case 'question':
-				return (questions.data ?? []).find((q) => q.changeSetId === p.gate.id)?.question ?? '';
+				return (questions.data ?? []).find((q) => q.changeSetId === g.id)?.question ?? '';
 			case 'holds':
 				return 'The Auditor still sees the finding';
 		}
@@ -313,7 +349,7 @@
 		// A narrow window has no room for the decision beside the queue: its case opens instead,
 		// or the page of what belongs to no case.
 		if (isWide()) select(pickId(p));
-		else if (p.kind === 'gate') void goto(caseHref(p.c));
+		else if (p.kind === 'case') void goto(caseHref(p.c));
 		else void goto(resolve('/(app)/work/dependencies/[id]', { id: p.request.id }));
 	}
 	function chooseFinding(f: Finding) {
@@ -353,7 +389,7 @@
 			if (next) {
 				e.preventDefault();
 				select(pickId(next));
-			} else if (e.key === 'o' && current.kind === 'gate') {
+			} else if (e.key === 'o' && current.kind === 'case') {
 				void goto(caseHref(current.c));
 			}
 		} else if (tab === 'findings' && finding && step) {
@@ -425,7 +461,8 @@
 	};
 	const needsChipCounts = $derived.by(() => {
 		const out: Record<string, number> = {};
-		for (const p of allGates) out[p.gate.kind] = (out[p.gate.kind] ?? 0) + 1;
+		for (const p of allCases)
+			for (const k of new Set(p.gates.map((g) => g.kind))) out[k] = (out[k] ?? 0) + 1;
 		if (looseDependenciesAll.length)
 			out.dependencies = (out.dependencies ?? 0) + looseDependenciesAll.length;
 		return out;
@@ -457,7 +494,7 @@
 	);
 	const totalCount = $derived(
 		tab === 'needs'
-			? allGates.length + looseDependenciesAll.length
+			? allCases.length + looseDependenciesAll.length
 			: tab === 'stuck'
 				? allStuck.length
 				: tab === 'findings'
@@ -725,19 +762,19 @@
 							buttonClass="py-2 pr-5 pl-(--gx)"
 						>
 							{#snippet rows(visible)}
-								{#each visible as p (p.gate.id)}
+								{#each visible as p (p.c.id)}
 									<tr
-										data-item={p.gate.id}
-										data-sel={currentId === p.gate.id}
+										data-item={p.c.id}
+										data-sel={currentId === p.c.id}
 										class="group cursor-pointer"
 										transition:fade={{ duration: calm ? 0 : 140 }}
 										onclick={() => choose(p)}
 									>
-										<td class={td}><AgentBadge role={p.gate.role} size="sm" /></td>
+										<td class={td}><AgentBadge role={leadGate(p.gates).role} size="sm" /></td>
 										<th scope="row" class={cn(td, 'text-left font-normal')}>
 											<button
 												type="button"
-												aria-current={currentId === p.gate.id}
+												aria-current={currentId === p.c.id}
 												class="block w-full text-left"
 											>
 												<span
@@ -746,15 +783,15 @@
 													{p.c.title}
 												</span>
 												<span class="block truncate text-xs leading-4 text-muted-foreground">
-													<span class="font-semibold text-warning">
-														{gateLabels[p.gate.kind]}
-													</span>
-													· {p.gate.repo}
+													<span class="font-semibold text-warning">{waitSummary(p)}</span>
+													· {p.c.repos.map(shortName).join(', ')}
 												</span>
 											</button>
 										</th>
-										<td class={cn(td, 'truncate')}>{needsText(p) || p.gate.title}</td>
-										<td class={td}>{@render age(p.gate.createdAt)}</td>
+										<td class={cn(td, 'truncate')}>
+											{needsText(p) || leadGate(p.gates).title}
+										</td>
+										<td class={td}>{@render age(leadGate(p.gates).createdAt)}</td>
 									</tr>
 								{/each}
 							{/snippet}
@@ -781,19 +818,19 @@
 							buttonClass="py-2 pr-5 pl-(--gx)"
 						>
 							{#snippet rows(visible)}
-								{#each visible as p (p.gate.id)}
+								{#each visible as p (p.c.id)}
 									<tr
-										data-item={p.gate.id}
-										data-sel={currentId === p.gate.id}
+										data-item={p.c.id}
+										data-sel={currentId === p.c.id}
 										class="group cursor-pointer"
 										transition:fade={{ duration: calm ? 0 : 140 }}
 										onclick={() => choose(p)}
 									>
-										<td class={td}><AgentBadge role={p.gate.role} size="sm" /></td>
+										<td class={td}><AgentBadge role={leadGate(p.gates).role} size="sm" /></td>
 										<th scope="row" class={cn(td, 'text-left font-normal')}>
 											<button
 												type="button"
-												aria-current={currentId === p.gate.id}
+												aria-current={currentId === p.c.id}
 												class="block w-full text-left"
 											>
 												<span
@@ -802,7 +839,8 @@
 													{p.c.title}
 												</span>
 												<span class="block truncate text-xs leading-4 text-muted-foreground">
-													{gateLabels[p.gate.kind]} · {p.gate.repo}
+													<span class="font-semibold text-warning">{waitSummary(p)}</span>
+													· {p.c.repos.map(shortName).join(', ')}
 												</span>
 											</button>
 										</th>
@@ -835,7 +873,7 @@
 												<span class="font-normal text-muted-foreground">–</span>
 											{/if}
 										</td>
-										<td class={td}>{@render age(p.gate.createdAt)}</td>
+										<td class={td}>{@render age(leadGate(p.gates).createdAt)}</td>
 									</tr>
 								{/each}
 							{/snippet}
@@ -896,19 +934,19 @@
 					class="min-h-0 min-w-0 flex-col overflow-y-auto max-lg:hidden lg:flex"
 					style="--pad: 1.75rem"
 				>
-					{#if current?.kind === 'gate'}
-						{#key current.gate.id}
+					{#if current?.kind === 'case'}
+						{#key current.gates[shownAt].id}
 							<div class="flex flex-1 animate-in flex-col duration-200 fade-in">
 								<div class="flex flex-col gap-4 px-(--pad) pt-6 pb-4">
 									<CaseHead c={current.c} as="h2">
 										{#snippet kicker()}
-											<AgentBadge role={current.gate.role} size="sm" />
+											<AgentBadge role={current.gates[shownAt].role} size="sm" />
 											<span class="text-xs font-semibold tracking-[0.06em] text-warning uppercase">
-												{gateLabels[current.gate.kind]}
+												{gateLabels[current.gates[shownAt].kind]}
 											</span>
 											<span class="flex-1"></span>
 											<span class="text-xs tabular-nums">
-												{flat.indexOf(current) + 1} of {flat.length}
+												{shownAt + 1} of {current.gates.length}
 											</span>
 										{/snippet}
 										{#snippet actions()}
@@ -922,9 +960,34 @@
 									</CaseHead>
 									<StageRail c={current.c} />
 								</div>
+								{#if current.gates.length > 1}
+									<div
+										role="group"
+										aria-label="The case's gates"
+										class="flex flex-wrap items-center gap-2 px-(--pad) pb-4"
+									>
+										{#each current.gates as g, i (g.id)}
+											<button
+												type="button"
+												aria-pressed={i === shownAt}
+												class={cn(
+													buttonVariants({ variant: i === shownAt ? 'default' : 'outline' }),
+													'gap-1.5 px-2.5 text-[13px]'
+												)}
+												onclick={() => (gateAt = i)}
+											>
+												<AgentBadge role={g.role} size="sm" />
+												{shortName(g.repo)}
+												<span class="text-[11px] font-semibold opacity-80">
+													{gateShort[g.kind] ?? g.kind}
+												</span>
+											</button>
+										{/each}
+									</div>
+								{/if}
 								<div class="flex flex-1 flex-col">
 									<GateDetail
-										gate={current.gate}
+										gate={current.gates[shownAt]}
 										caseId={current.c.id}
 										finding={current.c.finding ?? null}
 										keys
